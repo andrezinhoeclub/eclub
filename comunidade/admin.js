@@ -1,4 +1,4 @@
-// admin.js — v2.15 — verificações, membros (privilégios), planos, destaques, lugares, denúncias e suporte
+// admin.js — v2.16 — verificações, membros (privilégios), e-mails, planos, destaques, lugares, denúncias e suporte
 (async function () {
   'use strict';
   const { sb, $, msg, idade, dataBR, formacao, exigirLogin, exigirMembro, moldura, toast } = window.BASE;
@@ -12,11 +12,12 @@
   $('painel').classList.remove('oculto');
 
   // ---------- Abas ----------
-  const ABAS = { verif: 'abaVerif', eventos: 'abaEventos', membros: 'abaMembros', planos: 'abaPlanos', destaques: 'abaDestaques', lugares: 'abaLugares', suporte: 'abaSuporte', denuncias: 'abaDenuncias' };
+  const ABAS = { verif: 'abaVerif', eventos: 'abaEventos', membros: 'abaMembros', emails: 'abaEmails', planos: 'abaPlanos', destaques: 'abaDestaques', lugares: 'abaLugares', suporte: 'abaSuporte', denuncias: 'abaDenuncias' };
   document.querySelectorAll('#abasAdmin button').forEach(b => b.addEventListener('click', () => {
     document.querySelectorAll('#abasAdmin button').forEach(x => x.classList.toggle('sel', x === b));
     Object.entries(ABAS).forEach(([k, id]) => $(id).classList.toggle('oculto', k !== b.dataset.aba));
     if (b.dataset.aba === 'membros') carregarMembros();
+    if (b.dataset.aba === 'emails') { limparVelhos(true); carregarEmails(); }
     if (b.dataset.aba === 'planos') carregarPlanos();
     if (b.dataset.aba === 'destaques') carregarDestaques();
     if (b.dataset.aba === 'eventos') carregarEventos();
@@ -128,6 +129,60 @@
         toast(erro ? 'Erro: ' + erro : m.apelido + ' foi banido e tudo foi apagado ✓');
       });
       linha.append(info, bt); $('mLista').appendChild(linha);
+    });
+  }
+
+  // ---------- E-mails (todas as contas) ----------
+  let filtroE = 'todos', timerE;
+  document.querySelectorAll('#eFiltro .chip').forEach(c => c.addEventListener('click', () => {
+    document.querySelectorAll('#eFiltro .chip').forEach(x => x.classList.toggle('sel', x === c));
+    filtroE = c.dataset.f; carregarEmails();
+  }));
+  $('eBusca').addEventListener('input', () => { clearTimeout(timerE); timerE = setTimeout(carregarEmails, 400); });
+  // Apaga quem passou de 48 h sem concluir (também roda sozinho de hora em hora no banco)
+  async function limparVelhos(silencioso) {
+    const { data, error } = await sb.rpc('admin_limpar_cadastros');
+    if (error) { if (!silencioso) toast('Erro: ' + error.message); return; }
+    if (data > 0) { toast(data + ' cadastro(s) não concluído(s) apagado(s) ✓'); carregarEmails(); }
+    else if (!silencioso) toast('Nenhum cadastro passou de 48 h ✓');
+  }
+  $('eLimpar').addEventListener('click', () => limparVelhos(false));
+  const quandoE = (d) => d ? new Date(d).toLocaleDateString('pt-BR') + ' ' + new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—';
+  async function carregarEmails() {
+    const { data, error } = await sb.rpc('admin_contas', { p_busca: $('eBusca').value.trim() || null, p_filtro: filtroE });
+    $('eLista').innerHTML = '';
+    if (error) { $('eLista').appendChild(novoEl('p', 'suave', 'Erro: ' + error.message)); $('eTotal').textContent = ''; return; }
+    const total = data && data.length ? Number(data[0].total) : 0;
+    $('eTotal').textContent = total + ' conta' + (total === 1 ? '' : 's') + (total > 300 ? ' (mostrando as 300 mais novas)' : '');
+    if (!data || !data.length) { $('eLista').appendChild(novoEl('p', 'suave', 'Nenhuma conta encontrada.')); return; }
+    data.forEach(c => {
+      const linha = novoEl('div', 'pessoa');
+      const info = novoEl('div'); info.style.minWidth = '0';
+      const em = novoEl('b', null, c.email || '(sem e-mail)'); em.style.wordBreak = 'break-all';
+      info.appendChild(em);
+      if (c.apelido) { const a = novoEl('a', null, c.apelido + (c.numero ? ' · nº ' + c.numero : '')); a.href = 'perfil.html?id=' + encodeURIComponent(c.id); a.style.display = 'block'; info.appendChild(a); }
+      const icone = c.e_admin ? '🛡️ ' : c.incompleto ? '⏳ ' : c.status === 'aprovado' ? '✅ ' : c.status === 'pendente' ? '🕓 ' : '⚠️ ';
+      info.appendChild(novoEl('div', 'suave', icone + c.situacao + ' · criado em ' + quandoE(c.criado_em) + (c.ultimo_acesso ? ' · último acesso ' + quandoE(c.ultimo_acesso) : ' · nunca entrou')));
+      if (c.incompleto && c.apaga_em) {
+        const falta = new Date(c.apaga_em) - new Date();
+        info.appendChild(novoEl('div', 'suave', falta > 0 ? '🧹 Será apagado sozinho em ' + quandoE(c.apaga_em) : '🧹 Já passou de 48 h — será apagado na próxima limpeza'));
+      }
+      const bt = novoEl('div', 'botoes');
+      if (!c.e_admin) {
+        const b = novoEl('button', 'nao', '🗑️ Excluir conta'); b.type = 'button';
+        b.addEventListener('click', async () => {
+          if (linha.dataset.confirma !== '1') {
+            linha.dataset.confirma = '1'; setTimeout(() => delete linha.dataset.confirma, 5000);
+            toast(c.incompleto ? 'Toque de novo para apagar este cadastro e liberar o e-mail.' : AVISO_BANIR); return;
+          }
+          b.disabled = true;
+          const erro = await excluirConta(c.id);
+          toast(erro ? 'Erro: ' + erro : (c.email || 'Conta') + ' foi apagada ✓');
+          if (erro) b.disabled = false; else carregarEmails();
+        });
+        bt.appendChild(b);
+      }
+      linha.append(info, bt); $('eLista').appendChild(linha);
     });
   }
 
