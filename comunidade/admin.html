@@ -19,10 +19,11 @@
 
   <div class="oculto" id="painel">
     <div class="titulo-secao">Painel da administração</div>
-    <div class="abas" style="grid-template-columns:repeat(4,1fr)" id="abasAdmin">
+    <div class="abas" style="grid-template-columns:repeat(3,1fr)" id="abasAdmin">
       <button type="button" class="sel" data-aba="verif">Verificar</button>
       <button type="button" data-aba="eventos">Eventos</button>
       <button type="button" data-aba="membros">Membros</button>
+      <button type="button" data-aba="emails">E-mails</button>
       <button type="button" data-aba="planos">Planos</button>
       <button type="button" data-aba="destaques">Destaques</button>
       <button type="button" data-aba="lugares">Lugares</button>
@@ -111,6 +112,25 @@
       <div class="lista-pessoas" id="mLista"></div>
     </div>
 
+    <!-- E-MAILS (todas as contas) -->
+    <div class="oculto" id="abaEmails">
+      <div class="cartao">
+        <h1>E-mails cadastrados</h1>
+        <p class="suave">Todas as contas criadas, com a situação de cada uma. Quem começou o cadastro e não terminou (não confirmou o e-mail ou não concluiu o convite) é <b>apagado sozinho depois de 48 horas</b>, e o e-mail fica livre de novo. Se quiser, apague antes pelo botão.</p>
+        <input type="search" id="eBusca" placeholder="E-mail ou apelido…" maxlength="60">
+        <div class="chips" style="margin-top:8px" id="eFiltro">
+          <div class="chip sel" data-f="todos">Todos</div>
+          <div class="chip" data-f="incompletos">Não concluíram</div>
+          <div class="chip" data-f="pendentes">Aguardando verificação</div>
+          <div class="chip" data-f="aprovados">Aprovados</div>
+          <div class="chip" data-f="outros">Suspensos/banidos</div>
+        </div>
+        <p class="suave" id="eTotal" style="margin:10px 0 0"></p>
+        <div class="linha-acoes"><button class="btn secundario" type="button" id="eLimpar">🧹 Apagar agora quem passou de 48 h</button></div>
+      </div>
+      <div class="lista-pessoas" id="eLista"></div>
+    </div>
+
     <!-- PLANOS -->
     <div class="oculto" id="abaPlanos">
       <div class="cartao">
@@ -197,11 +217,11 @@
   </div>
 </template>
 
-<footer>admin.html v2.17</footer>
+<footer>admin.html v2.18</footer>
 
 <script src="config.js?v=1.1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" crossorigin="anonymous"></script>
 <script src="base.js?v=4.7"></script>
-<script src="admin.js?v=2.15"></script>
+<script src="admin.js?v=2.16"></script>
 </body>
 </html>
