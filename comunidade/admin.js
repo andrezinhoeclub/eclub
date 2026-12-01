@@ -1,4 +1,4 @@
-// admin.js — v2.16 — verificações, membros (privilégios), e-mails, planos, destaques, lugares, denúncias e suporte
+// admin.js — v2.17 — verificações, membros (privilégios), e-mails, planos, destaques, lugares, denúncias e suporte
 (async function () {
   'use strict';
   const { sb, $, msg, idade, dataBR, formacao, exigirLogin, exigirMembro, moldura, toast } = window.BASE;
@@ -342,14 +342,16 @@
   (window.BASE.UFS || []).forEach(u => $('lUf').appendChild(new Option(u, u)));
   async function carregarLugares() {
     const busca = $('lBusca').value.trim().replace(/[%_\\,()]/g, '');
-    const { data, error } = await sb.rpc('admin_lugares', { p_busca: busca || null, p_uf: $('lUf').value || null });
+    const [{ data, error }, { data: parc }] = await Promise.all([
+      sb.rpc('admin_lugares', { p_busca: busca || null, p_uf: $('lUf').value || null }), sb.rpc('admin_parceiras')]);
+    const PARC = new Set((parc || []).map(x => x.id));
     const box = $('lLista'); box.innerHTML = '';
     if (error) { box.textContent = 'Erro: ' + error.message; return; }
     if (!data.length) { box.appendChild(novoEl('p', 'suave', 'Nenhum lugar encontrado.')); return; }
     data.forEach(l => {
       const linha = novoEl('div', 'pessoa'); linha.style.flexWrap = 'wrap';
       const info = novoEl('div'); info.style.flex = '1';
-      const a = novoEl('a', null, l.nome + ' · nº ' + l.id); a.href = 'lugar.html?id=' + l.id;
+      const a = novoEl('a', null, (PARC.has(l.id) ? '🤝 ' : '') + l.nome + ' · nº ' + l.id); a.href = 'lugar.html?id=' + l.id;
       info.append(a, novoEl('div', 'suave', [l.cidade, l.uf].filter(Boolean).join(' - ') + ' · ' + l.eventos + ' evento(s) · ' +
         (l.avaliacoes ? l.avaliacoes + ' avaliação(ões), nota ' + l.media : 'sem avaliações') +
         (l.responsavel_apelido ? ' · 🔑 ' + l.responsavel_apelido + ' (nº ' + l.responsavel_numero + ')' : '')));
@@ -364,7 +366,18 @@
         const { error: e } = await sb.rpc('admin_juntar_lugares', { p_origem: l.id, p_destino: d });
         toast(e ? 'Erro: ' + e.message : 'Lugares juntados ✓'); if (!e) carregarLugares();
       });
-      bt.append(abrir, dest, j);
+      // Casa parceira: só ela tem brinde no check-in e painel da casa
+      const par = novoEl('button', PARC.has(l.id) ? 'sim' : '', PARC.has(l.id) ? '🤝 Parceira ✓' : '🤝 Tornar parceira'); par.type = 'button';
+      par.addEventListener('click', async () => {
+        const sim = !PARC.has(l.id);
+        if (!sim && linha.dataset.par !== '1') { linha.dataset.par = '1'; toast('Toque de novo para tirar "' + l.nome + '" das parceiras (o brinde para de valer).'); setTimeout(() => delete linha.dataset.par, 5000); return; }
+        const { error: e } = await sb.rpc('admin_parceira', { p_lugar: l.id, p_sim: sim });
+        toast(e ? 'Erro: ' + e.message : sim ? l.nome + ' agora é parceira ✓ Configure o brinde no painel da casa.' : l.nome + ' não é mais parceira.');
+        if (!e) carregarLugares();
+      });
+      bt.append(abrir, par);
+      if (PARC.has(l.id)) { const pn = novoEl('a', 'sim', '🏠 Painel da casa'); pn.href = 'casa.html?id=' + l.id; pn.style.cssText = 'text-decoration:none;padding:6px 12px;border-radius:8px'; bt.append(pn); }
+      bt.append(dest, j);
       linha.append(info, bt); box.appendChild(linha);
     });
   }
