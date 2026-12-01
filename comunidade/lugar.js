@@ -1,4 +1,4 @@
-// lugar.js — v1.6 — página do lugar: check-in por GPS, informações, quem já esteve, avaliações e fotos
+// lugar.js — v1.7 — página do lugar: check-in por GPS, informações, quem já esteve, avaliações e fotos
 (async function () {
   'use strict';
   const { sb, $, msg, moldura, exigirMembro, flyer, avatar, sexos, toast, prepararFoto, UFS } = window.BASE;
@@ -130,7 +130,7 @@
       if (error) throw new Error(error.message);
       const r = data && data[0];
       msg('ckMsg', r && r.ok ? 'ok' : 'erro', (r && r.mensagem) || 'Não foi possível.');
-      if (r && r.ok) { try { navigator.vibrate && navigator.vibrate(80); } catch (e) {} carregarCheckin(); carregarQuem(); carregar_estive(); }
+      if (r && r.ok) { try { navigator.vibrate && navigator.vibrate(80); } catch (e) {} carregarCheckin(); carregarQuem(); carregar_estive(); if (window.BRINDE) window.BRINDE.depoisDoCheckin(id); }
     } catch (e) { msg('ckMsg', 'erro', e.message); }
     if (!$('ckBox').classList.contains('ck-feito')) $('ckFazer').disabled = false;
   });
@@ -343,5 +343,6 @@
   $('eRespTirar').addEventListener('click', () => definirResp(null));
 
   await carregar();
+  if (window.BRINDE && L) window.BRINDE.selo(id, $('ckBox'));   // casa parceira: selo e regra do brinde
   mostrarAba(new URLSearchParams(location.search).get('aba') === 'aval' ? 'aval' : 'info');
 })();
