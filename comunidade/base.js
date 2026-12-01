@@ -1,4 +1,4 @@
-// base.js — v4.9 — conexão com o banco, moldura (topo, menu, barra de baixo) e funções comuns
+// base.js — v5.0 — conexão com o banco, moldura (topo, menu, barra de baixo) e funções comuns
 (function () {
   'use strict';
   // Trava contra "tela falsa por cima" (clickjacking): a Comunidade nunca abre dentro de outro site
@@ -1116,6 +1116,14 @@
     const sup = item('chat', 'Falar com a Administração', 'suporte.html');
     if (suporteNovas) sup.appendChild(etiqueta(suporteNovas + (suporteNovas > 1 ? ' respostas' : ' resposta'), 'vencido'));
     const iAdm = assinatura.admin ? item('admin', 'Painel da Administração', 'admin.html') : null;
+    // Equipe de casa parceira: atalho do painel da casa (check-ins e brindes da noite)
+    sb.rpc('minhas_casas').then(({ data }) => {
+      if (!data || !data.length) return;
+      const pc = item('pin', 'Painel da casa (brindes)', 'casa.html' + (data.length === 1 ? '?id=' + data[0].id : ''));
+      const sairEl = m.querySelector('.sair'); if (sairEl) sairEl.parentNode.insertBefore(pc, sairEl);
+      const n = data.reduce((t, c) => t + (c.no_prazo || 0), 0);
+      if (n) pc.appendChild(etiqueta(n + ' no prazo', 'vencido'));
+    }).catch(() => {});
     // Avisos no menu: pedidos de amizade, depoimentos para aceitar, paqueras retribuídas, pedidos do álbum, admin
     const marcar = (el, n, t) => { if (!n || !el) return; el.classList.remove('oculto'); el.appendChild(etiqueta(n + ' ' + t, 'vencido')); };
     marcar(iAmigos, notif.amigos, notif.amigos > 1 ? 'pedidos' : 'pedido');
