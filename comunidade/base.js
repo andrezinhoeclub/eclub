@@ -1,4 +1,4 @@
-// base.js — v4.7 — conexão com o banco, moldura (topo, menu, barra de baixo) e funções comuns
+// base.js — v4.8 — conexão com o banco, moldura (topo, menu, barra de baixo) e funções comuns
 (function () {
   'use strict';
   const A = window.APP || {};
@@ -889,7 +889,28 @@
     } catch (e) { /* sem GPS agora: tenta na próxima */ }
   }
 
+  // ---------- Android no navegador (ou atalho "instalado"): avisa e abre o app de verdade ----------
+  // Fora do app as fotos ficam escondidas e o Radar não funciona. Se o app já estiver instalado, o botão
+  // abre a mesma tela dentro dele; se não estiver, baixa o app.
+  const APK = 'https://github.com/andrezinhoeclub/eclub/releases/download/app-android/comunidade-liberal.apk';
+  function avisoAbrirApp() {
+    if (EH_APP || !/Android/i.test(navigator.userAgent) || lerLS('cl_aviso_app_fechado') === new Date().toDateString()) return;
+    const destino = location.host + location.pathname + location.search;
+    const intent = 'intent://' + destino + '#Intent;scheme=https;package=br.curitiba.eclub.comunidade;S.browser_fallback_url=' + encodeURIComponent(APK) + ';end';
+    const st = document.createElement('style');
+    st.textContent = '.aviso-app{position:relative;z-index:31;background:linear-gradient(135deg,#f1d999,#c9a45c 45%,#f6e3ae 70%,#b8913f);color:#1a1408;padding:10px 12px;display:flex;gap:10px;align-items:center;font:600 .85rem/1.3 Inter,sans-serif}' +
+      '.aviso-app span{flex:1}.aviso-app a{background:#1a1408;color:#f6e3ae;text-decoration:none;border-radius:10px;padding:9px 12px;font-weight:800;white-space:nowrap}' +
+      '.aviso-app button{background:none;border:0;color:#1a1408;font-size:1.2rem;padding:4px;cursor:pointer}';
+    document.head.appendChild(st);
+    const d = document.createElement('div'); d.className = 'aviso-app';
+    d.innerHTML = '<span>📱 Você está no navegador: aqui as fotos ficam escondidas e o Radar não funciona.</span><a>Abrir no app</a><button type="button" aria-label="Fechar">✕</button>';
+    d.querySelector('a').href = intent;
+    d.querySelector('button').addEventListener('click', () => { gravarLS('cl_aviso_app_fechado', new Date().toDateString()); d.remove(); });
+    document.body.prepend(d);
+  }
+
   async function moldura(perfil, assinatura, ativo) {
+    setTimeout(avisoAbrirApp, 300);
     if (!(assinatura && assinatura.admin)) protegerTela();
     setTimeout(() => radarAuto(ativo), 1500);
     const pag = (n, rotulo, href, extra) =>
