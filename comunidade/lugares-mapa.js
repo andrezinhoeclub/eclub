@@ -1,4 +1,4 @@
-// lugares-mapa.js — v2.0 — Check-in no modelo do CRS: UM campo de busca + "Mais próximos" e "Mais ativos agora".
+// lugares-mapa.js — v2.1 — Check-in no modelo do CRS: UM campo de busca + "Mais próximos" e "Mais ativos agora".
 // Primeiro os lugares da Comunidade (na hora), depois os do mapa gratuito (OpenStreetMap), no mundo todo.
 // window.LUGARES.montar(caixa, { aoFazer }) — check-in sempre público
 (function () {
@@ -131,6 +131,7 @@
       b.textContent = '✓ Feito'; b.classList.add('feito');
       try { navigator.vibrate && navigator.vibrate(80); } catch (x) {}
       toast(r.mensagem);
+      if (window.BRINDE) window.BRINDE.depoisDoCheckin(id);   // casa parceira: abre o brinde
       return true;
     }
     // Última linha da busca: cadastrar o lugar onde estou (substitui o 2º campo antigo)
