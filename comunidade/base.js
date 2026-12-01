@@ -1,6 +1,11 @@
-// base.js — v4.8 — conexão com o banco, moldura (topo, menu, barra de baixo) e funções comuns
+// base.js — v4.9 — conexão com o banco, moldura (topo, menu, barra de baixo) e funções comuns
 (function () {
   'use strict';
+  // Trava contra "tela falsa por cima" (clickjacking): a Comunidade nunca abre dentro de outro site
+  if (window.top !== window.self) {
+    try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.style.display = 'none'; }
+    throw new Error('aberto dentro de outro site');
+  }
   const A = window.APP || {};
   // App da Play Store (CLLoja): as fotos vêm desfocadas por padrão e só aparecem com 2 toques
   const LOJA = /CLLoja/.test(navigator.userAgent);
