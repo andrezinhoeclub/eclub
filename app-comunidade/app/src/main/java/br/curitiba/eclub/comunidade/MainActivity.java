@@ -50,8 +50,9 @@ import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
 
-    private static final String SITE = "eclub.curitiba.br";
-    private static final String INICIO = "https://eclub.curitiba.br/comunidade/entrar.html";
+    private static final String SITE = "comunidadeliberal.com.br";          // endereço novo
+    private static final String SITE_ANTIGO = "eclub.curitiba.br";           // links antigos (e-mails já enviados) viram o endereço novo
+    private static final String INICIO = "https://comunidadeliberal.com.br/entrar.html";
     private static final int PEDIDO_ARQUIVO = 10;
     private static final int PERMISSAO_LOCAL = 11;
     private static final int PERMISSAO_CAMERA = 12;
@@ -326,21 +327,46 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Link da comunidade (endereço novo, com www, ou o antigo /comunidade)?
+    private boolean ehDaComunidade(Uri u) {
+        if (u == null || !"https".equals(u.getScheme()) || u.getHost() == null) return false;
+        String h = u.getHost();
+        if (SITE.equals(h) || ("www." + SITE).equals(h)) return true;
+        String c = u.getPath() == null ? "" : u.getPath();
+        return SITE_ANTIGO.equals(h) && (c.equals("/comunidade") || c.startsWith("/comunidade/"));
+    }
+
+    // Leva qualquer link da comunidade para o endereço novo (mantém o caminho e os parâmetros)
+    private String paraEnderecoNovo(Uri u) {
+        String h = u.getHost() == null ? "" : u.getHost();
+        if (SITE.equals(h)) return u.toString();
+        String c = u.getPath() == null ? "" : u.getPath();
+        if (SITE_ANTIGO.equals(h)) c = c.replaceFirst("^/comunidade", "");
+        if (c.isEmpty()) c = "/entrar.html";
+        String q = u.getEncodedQuery() == null ? "" : "?" + u.getEncodedQuery();
+        String f = u.getEncodedFragment() == null ? "" : "#" + u.getEncodedFragment();
+        return "https://" + SITE + c + q + f;
+    }
+
     private String enderecoInicial(Intent i) {
-        if (i != null && i.getData() != null && SITE.equals(i.getData().getHost())) return i.getData().toString();
+        if (i != null && ehDaComunidade(i.getData())) return paraEnderecoNovo(i.getData());
         return INICIO;
     }
 
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        if (i != null && i.getData() != null && SITE.equals(i.getData().getHost())) web.loadUrl(i.getData().toString());
+        if (i != null && ehDaComunidade(i.getData())) web.loadUrl(paraEnderecoNovo(i.getData()));
     }
 
     // Links de fora da comunidade (WhatsApp, mapas, sites das casas) abrem no aplicativo certo
     private boolean abrirFora(Uri u) {
         String esquema = u.getScheme();
-        if ("https".equals(esquema) && SITE.equals(u.getHost())) return false;
+        if ("https".equals(esquema) && ehDaComunidade(u)) {
+            if (SITE.equals(u.getHost())) return false;          // já é o endereço novo: segue no app
+            web.loadUrl(paraEnderecoNovo(u));                    // link antigo/www: abre no endereço novo
+            return true;
+        }
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, u));
         } catch (ActivityNotFoundException e) {
