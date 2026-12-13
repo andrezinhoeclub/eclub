@@ -20,7 +20,7 @@ jobs:
         with: { flutter-version: '3.50.3', channel: stable }
       - name: Criar projeto Android e ajustar
         run: |
-          flutter create --platforms=android --org br.curitiba.eclub --project-name comunidade_liberal .
+          flutter create --platforms=android --org br.curitiba.eclub --project-name comunidade .
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.USE_BIOMETRIC"/>\n    <uses-permission android:name="android.permission.INTERNET"/>\n    <application#' $M
           sed -i 's#android:label="[^"]*"#android:label="Comunidade Liberal"#' $M
@@ -30,8 +30,10 @@ jobs:
           sed -i 's#applicationId = "[^"]*"#applicationId = "br.curitiba.eclub.comunidade"#; s#applicationId "[^"]*"#applicationId "br.curitiba.eclub.comunidade"#' android/app/build.gradle*
           sed -i 's#minSdk = flutter.minSdkVersion#minSdk = 24#; s#minSdkVersion flutter.minSdkVersion#minSdkVersion 24#' android/app/build.gradle*
           grep -n "applicationId\|minSdk\|targetSdk" android/app/build.gradle*
-          # pacote do código Kotlin precisa acompanhar o identificador
-          sed -i '1s#.*#package br.curitiba.eclub.comunidade#' $K
+          grep -rn "namespace\|^package" android/app/build.gradle* $K
+          # trava de segurança: o pacote da MainActivity TEM que ser igual ao namespace, senão o app fecha ao abrir
+          grep -q 'namespace = "br.curitiba.eclub.comunidade"' android/app/build.gradle* || { echo "::error::namespace diferente"; exit 1; }
+          grep -q '^package br.curitiba.eclub.comunidade$' $K || { echo "::error::pacote da MainActivity diferente"; exit 1; }
       - name: Chave de assinatura (mesmos segredos do app atual)
         env:
           APK_KEYSTORE: ${{ secrets.APK_KEYSTORE }}
