@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: subosito/flutter-action@v2
-        with: { channel: stable }
+        with: { flutter-version: '3.50.3', channel: stable }
       - name: Criar projeto Android e ajustar
         run: |
           flutter create --platforms=android --org br.curitiba.eclub --project-name comunidade_liberal .
