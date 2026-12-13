@@ -1,0 +1,15 @@
+name: comunidade_liberal
+description: App Comunidade Liberal (nativo)
+publish_to: none
+version: 3.0.0+1
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  supabase_flutter: ^2.8.0
+  local_auth: ^2.3.0
+  shared_preferences: ^2.3.0
+  url_launcher: ^6.3.0
+flutter:
+  uses-material-design: true

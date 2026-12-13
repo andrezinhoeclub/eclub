@@ -1,0 +1,59 @@
+# Monta o app NATIVO (Flutter) da Comunidade Liberal para a Google Play Store.
+# Mesmo identificador e mesma chave do app atual -> a Play entende como atualização do mesmo app.
+# Não mexe no app antigo (app-comunidade) nem no download do APK pelo site.
+name: App Flutter Comunidade
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'app-flutter/**'
+      - '.github/workflows/app-flutter.yml'
+jobs:
+  montar:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: app-flutter } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - name: Criar projeto Android e ajustar
+        run: |
+          flutter create --platforms=android --org br.curitiba.eclub --project-name comunidade_liberal .
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.USE_BIOMETRIC"/>\n    <uses-permission android:name="android.permission.INTERNET"/>\n    <application#' $M
+          sed -i 's#android:label="[^"]*"#android:label="Comunidade Liberal"#' $M
+          K=$(find android/app/src/main -name MainActivity.kt)
+          sed -i 's/FlutterActivity/FlutterFragmentActivity/g' $K
+          # mesmo identificador do app da loja
+          sed -i 's#applicationId = "[^"]*"#applicationId = "br.curitiba.eclub.comunidade"#; s#applicationId "[^"]*"#applicationId "br.curitiba.eclub.comunidade"#' android/app/build.gradle*
+          sed -i 's#minSdk = flutter.minSdkVersion#minSdk = 24#; s#minSdkVersion flutter.minSdkVersion#minSdkVersion 24#' android/app/build.gradle*
+          grep -n "applicationId\|minSdk\|targetSdk" android/app/build.gradle*
+          # pacote do código Kotlin precisa acompanhar o identificador
+          sed -i '1s#.*#package br.curitiba.eclub.comunidade#' $K
+      - name: Chave de assinatura (mesmos segredos do app atual)
+        env:
+          APK_KEYSTORE: ${{ secrets.APK_KEYSTORE }}
+          APK_SENHA: ${{ secrets.APK_SENHA }}
+        run: |
+          if [ -z "$APK_KEYSTORE" ] || [ -z "$APK_SENHA" ]; then echo "::error::Faltam os segredos APK_KEYSTORE e APK_SENHA"; exit 1; fi
+          echo "$APK_KEYSTORE" | base64 -d > "$RUNNER_TEMP/chave.jks"
+      - run: flutter pub get
+      - name: Montar o AAB (número de versão maior que o app atual)
+        run: flutter build appbundle --release --build-name 3.0.${{ github.run_number }} --build-number $((1000 + ${{ github.run_number }}))
+      - name: Assinar com a chave do app
+        env:
+          APK_SENHA: ${{ secrets.APK_SENHA }}
+        run: |
+          S="$(printf '%s' "$APK_SENHA" | tr -d '[:space:]')"
+          A=build/app/outputs/bundle/release/app-release.aab
+          zip -q -d "$A" 'META-INF/*' || true
+          jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore "$RUNNER_TEMP/chave.jks" -storepass "$S" -keypass "$S" "$A" comunidade
+          jarsigner -verify "$A" | head -2
+          cp "$A" ../comunidade-liberal-flutter.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comunidade-liberal-flutter-aab
+          path: comunidade-liberal-flutter.aab
+          retention-days: 30
