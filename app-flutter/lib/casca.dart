@@ -1,0 +1,103 @@
+// Tela principal depois de entrar: barra de baixo + Início, Últimas, Radar, Fórum, Grupos; Chat e Perfil.
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'chat.dart';
+import 'comum.dart';
+import 'feed.dart';
+
+const _site = 'https://comunidadeliberal.com.br';
+
+class Casca extends StatefulWidget {
+  const Casca({super.key});
+  @override
+  State<Casca> createState() => _CascaState();
+}
+
+class _CascaState extends State<Casca> {
+  int aba = 0;
+
+  Future<void> noSite(String pagina) => launchUrl(Uri.parse('$_site/$pagina'), mode: LaunchMode.externalApplication);
+
+  Widget _emBreve(String nome, String pagina) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(nome, style: const TextStyle(fontSize: 20, color: ouro)),
+            const SizedBox(height: 8),
+            const Text('Esta tela chega nas próximas etapas do app. Por enquanto, abra pelo site.', textAlign: TextAlign.center, style: TextStyle(color: suave)),
+            const SizedBox(height: 16),
+            OutlinedButton(onPressed: () => noSite(pagina), child: const Text('Abrir no site')),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final telas = <Widget>[
+      const Feed(modo: 'seguindo'),
+      const Feed(modo: 'ultimas'),
+      _emBreve('Radar', 'radar.html'),
+      _emBreve('Fórum', 'forum.html'),
+      _emBreve('Grupos', 'circulos.html'),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: cartao,
+        title: const Text('Comunidade Liberal', style: TextStyle(color: ouro, fontStyle: FontStyle.italic)),
+        actions: [
+          IconButton(icon: const Icon(Icons.mail_outline, color: ouro), tooltip: 'Mensagens', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Mensagens')), body: const Conversas())))),
+          IconButton(icon: const Icon(Icons.person_outline, color: ouro), tooltip: 'Meu perfil', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MeuPerfil()))),
+        ],
+      ),
+      body: telas[aba],
+      bottomNavigationBar: NavigationBar(
+        backgroundColor: cartao,
+        indicatorColor: const Color(0x33D6B26E),
+        selectedIndex: aba,
+        onDestinationSelected: (i) => setState(() => aba = i),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.dynamic_feed_outlined), label: 'Siga-me'),
+          NavigationDestination(icon: Icon(Icons.photo_library_outlined), label: 'Últimas'),
+          NavigationDestination(icon: Icon(Icons.place_outlined), label: 'Radar'),
+          NavigationDestination(icon: Icon(Icons.forum_outlined), label: 'Fórum'),
+          NavigationDestination(icon: Icon(Icons.groups_outlined), label: 'Grupos'),
+        ],
+      ),
+    );
+  }
+}
+
+class MeuPerfil extends StatefulWidget {
+  const MeuPerfil({super.key});
+  @override
+  State<MeuPerfil> createState() => _MeuPerfilState();
+}
+
+class _MeuPerfilState extends State<MeuPerfil> {
+  Map<String, dynamic>? p;
+
+  @override
+  void initState() {
+    super.initState();
+    sb.from('perfis').select('id, apelido, cidade, uf, bio, foto_perfil').eq('id', sb.auth.currentUser!.id).maybeSingle().then((r) { if (mounted) setState(() => p = r); });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(backgroundColor: cartao, title: const Text('Meu perfil')),
+        body: p == null
+            ? const Center(child: CircularProgressIndicator(color: ouro))
+            : ListView(padding: const EdgeInsets.all(20), children: [
+                Center(child: Avatar(caminho: p!['foto_perfil'] as String?, apelido: '${p!['apelido'] ?? ''}', tam: 96)),
+                const SizedBox(height: 12),
+                Center(child: Text('${p!['apelido'] ?? ''}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700))),
+                Center(child: Text([p!['cidade'], p!['uf']].where((e) => e != null && '$e'.isNotEmpty).join(' - '), style: const TextStyle(color: suave))),
+                const SizedBox(height: 16),
+                if ((p!['bio'] ?? '').toString().isNotEmpty) Text('${p!['bio']}'),
+                const SizedBox(height: 20),
+                OutlinedButton(onPressed: () => launchUrl(Uri.parse('$_site/meu-perfil.html'), mode: LaunchMode.externalApplication), child: const Text('Editar perfil no site')),
+                const SizedBox(height: 10),
+                OutlinedButton(onPressed: () { Navigator.pop(context); sb.auth.signOut(); }, child: const Text('Sair')),
+              ]),
+      );
+}

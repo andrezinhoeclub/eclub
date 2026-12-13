@@ -6,6 +6,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'casca.dart' show Casca;
 
 const supaUrl = 'https://ivvizhzzxlqzbvcdjvlh.supabase.co';
 const supaChave = 'sb_publishable_Y8mQ5JiIIbFHTa9UXyonIQ_h8cmFqfb'; // chave pública
@@ -91,7 +92,7 @@ class _PortaState extends State<Porta> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (sessao == null) return Entrar(aoEntrar: () => setState(() { travado = false; sessao = sb.auth.currentSession; }));
     if (travado) return Trava(aoLiberar: () => setState(() => travado = false));
-    return const Inicio();
+    return const Casca();
   }
 }
 

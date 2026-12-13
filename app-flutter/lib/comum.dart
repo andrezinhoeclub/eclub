@@ -1,0 +1,93 @@
+// Peças usadas por várias telas: cores, fotos protegidas (desfocadas) e utilidades.
+import 'dart:ui';
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+const ouro = Color(0xFFD6B26E), fundo = Color(0xFF0B0A09), cartao = Color(0xFF15120E);
+const cartao2 = Color(0xFF1E1A14), linha = Color(0xFF2B251C), suave = Color(0xFFA8998A);
+const texto = Color(0xFFF3ECE0), erro = Color(0xFFE5484D);
+
+SupabaseClient get sb => Supabase.instance.client;
+
+final Map<String, String> _cacheLinks = {};
+
+/// Links temporários (1 hora) da pasta privada "fotos".
+Future<Map<String, String>> linksFotos(Iterable<String?> caminhos) async {
+  final faltam = caminhos.whereType<String>().where((c) => c.isNotEmpty && !_cacheLinks.containsKey(c)).toSet().toList();
+  if (faltam.isNotEmpty) {
+    try {
+      final r = await sb.storage.from('fotos').createSignedUrls(faltam, 3600);
+      for (final d in r) { if (d.signedUrl.isNotEmpty) _cacheLinks[d.path] = d.signedUrl; }
+    } catch (_) {}
+  }
+  return {for (final c in caminhos.whereType<String>()) if (_cacheLinks[c] != null) c: _cacheLinks[c]!};
+}
+
+/// Foto que fica desfocada até o toque (regra da loja). `nitida` = foto de perfil.
+class FotoProtegida extends StatefulWidget {
+  final String caminho;
+  final bool nitida;
+  final BoxFit fit;
+  final double? altura;
+  const FotoProtegida({super.key, required this.caminho, this.nitida = false, this.fit = BoxFit.cover, this.altura});
+  @override
+  State<FotoProtegida> createState() => _FotoProtegidaState();
+}
+
+class _FotoProtegidaState extends State<FotoProtegida> {
+  String? url;
+  int toques = 0; // loja: 2 toques para revelar
+
+  @override
+  void initState() {
+    super.initState();
+    linksFotos([widget.caminho]).then((m) { if (mounted) setState(() => url = m[widget.caminho]); });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (url == null) return Container(height: widget.altura, color: cartao2);
+    final revelada = widget.nitida || toques >= 2;
+    final img = Image.network(url!, fit: widget.fit, height: widget.altura, width: double.infinity,
+        errorBuilder: (_, __, ___) => Container(height: widget.altura, color: cartao2));
+    if (revelada) return img;
+    return GestureDetector(
+      onTap: () => setState(() => toques++),
+      child: Stack(alignment: Alignment.center, children: [
+        ClipRect(child: ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18), child: img)),
+        Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
+            child: Text(toques == 0 ? 'Toque para ver' : 'Toque de novo para ver', style: const TextStyle(fontSize: 12))),
+      ]),
+    );
+  }
+}
+
+/// Bolinha com a foto de perfil (nítida) ou a inicial do apelido.
+class Avatar extends StatelessWidget {
+  final String? caminho;
+  final String apelido;
+  final double tam;
+  const Avatar({super.key, this.caminho, required this.apelido, this.tam = 40});
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: tam, height: tam,
+        child: ClipOval(
+          child: (caminho == null || caminho!.isEmpty)
+              ? Container(color: cartao2, alignment: Alignment.center, child: Text(apelido.isEmpty ? '?' : apelido[0].toUpperCase(), style: const TextStyle(color: ouro, fontWeight: FontWeight.w700)))
+              : FotoProtegida(caminho: caminho!, nitida: true),
+        ),
+      );
+}
+
+String tempo(String? iso) {
+  if (iso == null) return '';
+  final d = DateTime.tryParse(iso)?.toLocal();
+  if (d == null) return '';
+  final dif = DateTime.now().difference(d);
+  if (dif.inMinutes < 1) return 'agora';
+  if (dif.inMinutes < 60) return '${dif.inMinutes} min';
+  if (dif.inHours < 24) return '${dif.inHours} h';
+  return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+}
+
+void aviso(BuildContext c, String m) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
