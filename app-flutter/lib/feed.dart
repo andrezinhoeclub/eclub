@@ -126,10 +126,16 @@ class _CartaoState extends State<Cartao> {
       builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (meu) ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Apagar publicação'), onTap: () => Navigator.pop(c, 'apagar')),
         if (!meu) ListTile(leading: const Icon(Icons.flag_outlined), title: const Text('Denunciar publicação'), onTap: () => Navigator.pop(c, 'denunciar')),
+        if (!meu) ListTile(leading: const Icon(Icons.block), title: const Text('Bloquear este perfil'), onTap: () => Navigator.pop(c, 'bloquear')),
       ])),
     );
     if (op == 'apagar') {
       try { await sb.from('posts').delete().eq('id', p['id']); widget.aoMudar(); } catch (_) { if (mounted) aviso(context, 'Não foi possível apagar.'); }
+    } else if (op == 'bloquear') {
+      final ok = await confirmarBloqueio(context, '${p['apelido'] ?? 'este perfil'}');
+      if (ok == true) {
+        try { await sb.from('bloqueios').insert({'quem': sb.auth.currentUser!.id, 'bloqueado': p['autor']}); if (mounted) aviso(context, 'Perfil bloqueado.'); widget.aoMudar(); } catch (_) { if (mounted) aviso(context, 'Não foi possível bloquear.'); }
+      }
     } else if (op == 'denunciar') {
       try { await sb.rpc('denunciar_post', params: {'p_post': p['id'], 'p_motivo': 'conteudo_improprio'}); if (mounted) aviso(context, 'Denúncia enviada. Obrigado.'); } catch (_) { if (mounted) aviso(context, 'Não foi possível denunciar.'); }
     }

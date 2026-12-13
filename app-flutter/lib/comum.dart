@@ -91,3 +91,16 @@ String tempo(String? iso) {
 }
 
 void aviso(BuildContext c, String m) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
+
+Future<bool?> confirmarBloqueio(BuildContext context, String nome) => showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: cartao,
+        title: Text('Bloquear $nome?'),
+        content: const Text('Vocês deixam de ver as publicações e de trocar mensagens. Você pode desbloquear depois em Meu perfil, Perfis bloqueados (no site).'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Bloquear', style: TextStyle(color: erro))),
+        ],
+      ),
+    );

@@ -55,6 +55,7 @@ class Porta extends StatefulWidget {
 class _PortaState extends State<Porta> with WidgetsBindingObserver {
   Session? sessao = sb.auth.currentSession;
   bool travado = true;
+  bool? maior18; // null = ainda lendo
   DateTime? saiuEm;
   StreamSubscription<AuthState>? _sub;
 
@@ -62,6 +63,7 @@ class _PortaState extends State<Porta> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    SharedPreferences.getInstance().then((p) { if (mounted) setState(() => maior18 = p.getBool('maior18') ?? false); });
     _sub = sb.auth.onAuthStateChange.listen((e) {
       if (!mounted) return;
       setState(() {
@@ -90,6 +92,14 @@ class _PortaState extends State<Porta> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (maior18 == null) return const Scaffold(body: Center(child: CircularProgressIndicator(color: ouro)));
+    if (maior18 == false) {
+      return Confirma18(aoConfirmar: () async {
+        final p = await SharedPreferences.getInstance();
+        await p.setBool('maior18', true);
+        if (mounted) setState(() => maior18 = true);
+      });
+    }
     if (sessao == null) return Entrar(aoEntrar: () => setState(() { travado = false; sessao = sb.auth.currentSession; }));
     if (travado) return Trava(aoLiberar: () => setState(() => travado = false));
     return const Casca();
@@ -318,6 +328,38 @@ class Inicio extends StatelessWidget {
               const Text('Você entrou. As telas do dia a dia chegam na etapa 2.', textAlign: TextAlign.center, style: TextStyle(color: suave)),
               const SizedBox(height: 20),
               OutlinedButton(onPressed: () => sb.auth.signOut(), child: const Text('Sair')),
+            ]),
+          ),
+        ),
+      );
+}
+
+
+// ---------------------------------------------------------------- Confirmação de 18+
+class Confirma18 extends StatelessWidget {
+  final VoidCallback aoConfirmar;
+  const Confirma18({super.key, required this.aoConfirmar});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Marca(),
+              const Text('Conteúdo para maiores de 18 anos', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 12),
+              const Text('A Comunidade Liberal é uma rede de adultos, com perfis verificados por documento. Para continuar, confirme que você tem 18 anos ou mais.', textAlign: TextAlign.center, style: TextStyle(color: suave)),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: aoConfirmar,
+                  style: FilledButton.styleFrom(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408), padding: const EdgeInsets.all(14)),
+                  child: const Text('TENHO 18 ANOS OU MAIS', style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextButton(onPressed: () => SystemNavigator.pop(), child: const Text('Sou menor de 18 anos — sair', style: TextStyle(color: suave))),
             ]),
           ),
         ),

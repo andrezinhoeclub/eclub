@@ -99,7 +99,16 @@ class _ConversaState extends State<Conversa> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(backgroundColor: cartao, title: Text(widget.apelido)),
+        appBar: AppBar(backgroundColor: cartao, title: Text(widget.apelido), actions: [
+          PopupMenuButton<String>(
+            onSelected: (v) async {
+              final ok = await confirmarBloqueio(context, widget.apelido);
+              if (ok != true) return;
+              try { await sb.from('bloqueios').insert({'quem': eu, 'bloqueado': widget.outro}); if (mounted) { aviso(context, 'Perfil bloqueado.'); Navigator.pop(context); } } catch (_) { if (mounted) aviso(context, 'Não foi possível bloquear.'); }
+            },
+            itemBuilder: (_) => const [PopupMenuItem(value: 'b', child: Text('Bloquear este perfil'))],
+          ),
+        ]),
         body: Column(children: [
           Expanded(
             child: ListView.builder(
