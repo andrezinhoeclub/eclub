@@ -41,6 +41,7 @@ class _TelaCheckinState extends State<TelaCheckin> {
   final busca = TextEditingController();
   Timer? _deb;
   bool modoBusca = false;
+  String falhas = '';
 
   @override
   void initState() { super.initState(); iniciar(); }
@@ -93,9 +94,10 @@ class _TelaCheckinState extends State<TelaCheckin> {
       }
     }
     // Comunidade e mapa em paralelo; cada um aparece assim que chega
+    falhas = '';
     final f1 = _nossos(p).then((l) { juntar(l); _mostrar(novos, p); });
     final f2 = _mapa(p).then((l) { juntar(l); _mostrar(novos, p); });
-    await Future.wait([f1.catchError((_) {}), f2.catchError((_) {})]);
+    await Future.wait([f1.catchError((e) { falhas += 'comunidade '; }), f2.catchError((e) { falhas += 'mapa '; })]);
     if (mounted) setState(() => carregando = false);
   }
 
@@ -113,7 +115,12 @@ class _TelaCheckinState extends State<TelaCheckin> {
   }
 
   Future<List<Lugar>> _nossos(Position p) async {
-    final r = await sb.rpc('lugares_lista', params: {'p_lat': p.latitude, 'p_lng': p.longitude, 'p_modo': 'perto', 'p_km': 30, 'p_limite': 30});
+    dynamic r;
+    try {
+      r = await sb.rpc('lugares_lista', params: {'p_lat': p.latitude, 'p_lng': p.longitude, 'p_modo': 'perto', 'p_km': 30, 'p_limite': 30});
+    } catch (_) {
+      r = await sb.rpc('lugares_perto', params: {'p_lat': p.latitude, 'p_lng': p.longitude, 'p_km': 3});
+    }
     return (r as List).cast<Map<String, dynamic>>().map(_deRegistro).toList();
   }
 
@@ -160,6 +167,27 @@ class _TelaCheckinState extends State<TelaCheckin> {
     });
   }
 
+  Future<void> cadastrar() async {
+    final p = pos;
+    if (p == null) return;
+    if (p.accuracy > 150) { aviso(context, 'GPS impreciso (${p.accuracy.round()} m). Vá para a porta do lugar e toque em 🎯.'); return; }
+    final nomeC = TextEditingController(text: busca.text.trim());
+    final nome = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: cartao,
+        title: const Text('Cadastrar lugar'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Use só se você está no lugar agora. Ele será cadastrado aqui e o check-in será feito.', style: TextStyle(color: suave, fontSize: 13)),
+          TextField(controller: nomeC, autofocus: true, decoration: const InputDecoration(hintText: 'Nome do lugar')),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')), TextButton(onPressed: () => Navigator.pop(c, nomeC.text.trim()), child: const Text('Cadastrar'))],
+      ),
+    );
+    if (nome == null || nome.length < 2) return;
+    await fazer(Lugar(nome: nome, lat: p.latitude, lng: p.longitude));
+  }
+
   Future<void> fazer(Lugar l) async {
     if (pos == null || provisoria) { aviso(context, 'Aguarde o GPS confirmar onde você está.'); return; }
     try {
@@ -188,7 +216,11 @@ class _TelaCheckinState extends State<TelaCheckin> {
           if (pos != null && !modoBusca) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(provisoria ? 'Confirmando sua posição…' : 'Lugares perto de você (até ~700 m)', style: const TextStyle(color: suave, fontSize: 12))),
           Expanded(
             child: lista.isEmpty && !carregando
-                ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(modoBusca ? 'Nenhum lugar com esse nome.' : 'Nenhum lugar encontrado perto de você. Use a busca pelo nome.', textAlign: TextAlign.center, style: const TextStyle(color: suave))))
+                ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text(modoBusca ? 'Nenhum lugar com esse nome.' : 'Nenhum lugar encontrado perto de você.${falhas.isNotEmpty ? '\n(Não consegui consultar: ${falhas.trim()}. Puxe 🎯 para tentar de novo.)' : ''}', textAlign: TextAlign.center, style: const TextStyle(color: suave)),
+                    const SizedBox(height: 14),
+                    OutlinedButton.icon(onPressed: pos == null ? null : cadastrar, icon: const Icon(Icons.add_location_alt_outlined, color: ouro), label: const Text('Cadastrar o lugar onde estou')),
+                  ])))
                 : ListView.separated(
                     itemCount: lista.length + (carregando ? 1 : 0),
                     separatorBuilder: (_, __) => const Divider(height: 1, color: linha),
