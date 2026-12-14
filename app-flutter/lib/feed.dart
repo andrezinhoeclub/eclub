@@ -151,7 +151,7 @@ class _CartaoState extends State<Cartao> {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 4, 0),
           child: Row(children: [
-            Avatar(apelido: '${p['apelido'] ?? ''}', tam: 38),
+            Avatar(caminho: p['foto_perfil'] as String?, apelido: '${p['apelido'] ?? ''}', tam: 38),
             const SizedBox(width: 10),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${p['apelido'] ?? ''}${p['uf'] != null ? ' · ${p['uf']}' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),

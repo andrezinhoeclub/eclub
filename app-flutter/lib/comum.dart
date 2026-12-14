@@ -74,7 +74,7 @@ class Avatar extends StatelessWidget {
         child: ClipOval(
           child: (caminho == null || caminho!.isEmpty)
               ? Container(color: cartao2, alignment: Alignment.center, child: Text(apelido.isEmpty ? '?' : apelido[0].toUpperCase(), style: const TextStyle(color: ouro, fontWeight: FontWeight.w700)))
-              : FotoProtegida(caminho: caminho!, nitida: true),
+              : FotoProtegida(caminho: caminho!, nitida: true, altura: tam),
         ),
       );
 }

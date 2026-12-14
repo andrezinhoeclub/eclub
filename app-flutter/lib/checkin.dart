@@ -7,7 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'comum.dart';
 
-const _overpass = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+const _overpass = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 
 double distM(double a1, double o1, double a2, double o2) {
   const r = 6371000.0;
@@ -43,6 +43,8 @@ class _TelaCheckinState extends State<TelaCheckin> {
   bool modoBusca = false;
   String falhas = '';
   int raio = 300;
+  String erroMapa = '';
+  int nCom = 0, nMapa = 0;
   static String _rotulo(String t) => const {'bar': 'Bar', 'pub': 'Bar', 'nightclub': 'Balada', 'restaurant': 'Restaurante', 'cafe': 'Café', 'fast_food': 'Lanchonete', 'hotel': 'Hotel', 'motel': 'Motel', 'pharmacy': 'Farmácia', 'bank': 'Banco', 'fuel': 'Posto', 'supermarket': 'Mercado', 'convenience': 'Conveniência', 'clothes': 'Loja de roupas', 'hairdresser': 'Salão', 'gym': 'Academia', 'fitness_centre': 'Academia', 'park': 'Parque', 'school': 'Escola', 'hospital': 'Hospital', 'clinic': 'Clínica', 'theatre': 'Teatro', 'cinema': 'Cinema', 'casino': 'Cassino', 'stripclub': 'Casa noturna', 'swingerclub': 'Casa liberal', 'love_hotel': 'Motel', 'events_venue': 'Eventos'}[t] ?? t;
 
   @override
@@ -96,9 +98,9 @@ class _TelaCheckinState extends State<TelaCheckin> {
       }
     }
     // Comunidade e mapa em paralelo; cada um aparece assim que chega
-    falhas = '';
-    final f1 = _nossos(p).then((l) { juntar(l); _mostrar(novos, p); });
-    final f2 = _mapa(p).then((l) { juntar(l); _mostrar(novos, p); });
+    falhas = ''; erroMapa = ''; nCom = 0; nMapa = 0;
+    final f1 = _nossos(p).then((l) { nCom = l.length; juntar(l); _mostrar(novos, p); });
+    final f2 = _mapa(p).then((l) { nMapa = l.length; juntar(l); _mostrar(novos, p); });
     await Future.wait([f1.catchError((e) { falhas += 'comunidade '; }), f2.catchError((e) { falhas += 'mapa '; })]);
     if (mounted) setState(() => carregando = false);
   }
@@ -143,8 +145,8 @@ class _TelaCheckinState extends State<TelaCheckin> {
         'nwr$r0["name"]["office"];'
         ');out center 150;';
     Future<List<Lugar>> um(String url) async {
-      final r = await http.post(Uri.parse(url), body: {'data': q}).timeout(const Duration(seconds: 9));
-      if (r.statusCode != 200) throw Exception('http');
+      final r = await http.post(Uri.parse(url), headers: {'User-Agent': 'ComunidadeLiberal/3.0 (app Android; comunidadeliberal.com.br)', 'Accept': '*/*'}, body: {'data': q}).timeout(const Duration(seconds: 10));
+      if (r.statusCode != 200) throw Exception('http ${r.statusCode}');
       final j = jsonDecode(r.body) as Map<String, dynamic>;
       return ((j['elements'] as List?) ?? []).map<Lugar?>((e) {
         final t = (e['tags'] as Map?) ?? {};
@@ -153,7 +155,13 @@ class _TelaCheckinState extends State<TelaCheckin> {
         return Lugar(nome: '${t['name']}', tipo: _rotulo('${t['amenity'] ?? t['shop'] ?? t['tourism'] ?? t['leisure'] ?? t['office'] ?? ''}'), endereco: [t['addr:street'], t['addr:housenumber']].where((x) => x != null).join(', '), cidade: '${t['addr:city'] ?? ''}', lat: lat.toDouble(), lng: lng.toDouble());
       }).whereType<Lugar>().toList();
     }
-    return Future.any(_overpass.map(um));
+    final erros = <String>[];
+    try {
+      return await Future.any(_overpass.map((u) => um(u).catchError((Object e) { erros.add('${Uri.parse(u).host}: ${e.toString().split('\n').first}'); throw e; })));
+    } catch (_) {
+      erroMapa = erros.take(2).join(' | ');
+      rethrow;
+    }
   }
 
   Future<void> pesquisar(String t) async {
@@ -221,11 +229,12 @@ class _TelaCheckinState extends State<TelaCheckin> {
           if (buscandoGps) const LinearProgressIndicator(color: ouro, minHeight: 2),
           if (erroGps != null) Padding(padding: const EdgeInsets.all(16), child: Text(erroGps!, style: const TextStyle(color: erro))),
           if (pos != null && !modoBusca) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(provisoria ? 'Confirmando sua posição…' : 'Lugares em até $raio m de você', style: const TextStyle(color: suave, fontSize: 12))),
+          if (pos != null && !modoBusca && !carregando) Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Align(alignment: Alignment.centerLeft, child: Text('Comunidade: $nCom · Mapa: $nMapa · GPS ±${pos!.accuracy.round()} m', style: const TextStyle(color: suave, fontSize: 10)))),
           if (pos != null && !modoBusca) Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () { raio = raio == 300 ? 700 : 300; carregar(); }, child: Text(raio == 300 ? 'Ampliar para 700 m' : 'Voltar para 300 m', style: const TextStyle(color: ouro, fontSize: 12)))),
           Expanded(
             child: lista.isEmpty && !carregando
                 ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text(modoBusca ? 'Nenhum lugar com esse nome.' : 'Nenhum lugar encontrado perto de você.${falhas.isNotEmpty ? '\n(Não consegui consultar: ${falhas.trim()}. Puxe 🎯 para tentar de novo.)' : ''}', textAlign: TextAlign.center, style: const TextStyle(color: suave)),
+                    Text(modoBusca ? 'Nenhum lugar com esse nome.' : 'Nenhum lugar encontrado perto de você.${falhas.isNotEmpty ? '\n(Não consegui consultar: ${falhas.trim()}${erroMapa.isNotEmpty ? ' — $erroMapa' : ''})' : ''}', textAlign: TextAlign.center, style: const TextStyle(color: suave)),
                     const SizedBox(height: 14),
                     OutlinedButton.icon(onPressed: pos == null ? null : cadastrar, icon: const Icon(Icons.add_location_alt_outlined, color: ouro), label: const Text('Cadastrar o lugar onde estou')),
                   ])))
