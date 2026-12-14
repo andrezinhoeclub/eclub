@@ -111,7 +111,9 @@ class Marca extends StatelessWidget {
   const Marca({super.key});
   @override
   Widget build(BuildContext context) => Column(children: const [
-        SizedBox(height: 40),
+        SizedBox(height: 28),
+        Image(image: AssetImage('assets/logo.png'), height: 90),
+        SizedBox(height: 6),
         Text('COMUNIDADE', style: TextStyle(fontFamily: 'serif', fontSize: 28, letterSpacing: 6, fontWeight: FontWeight.w600, color: texto)),
         Text('Liberal', style: TextStyle(fontFamily: 'serif', fontStyle: FontStyle.italic, fontSize: 42, color: ouro)),
         SizedBox(height: 6),
@@ -187,10 +189,13 @@ class _EntrarState extends State<Entrar> {
                       style: FilledButton.styleFrom(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408), padding: const EdgeInsets.all(14)),
                       child: Text(ocupado ? 'Entrando…' : 'ENTRAR', style: const TextStyle(fontWeight: FontWeight.w700)),
                     ),
-                    TextButton(onPressed: () => abrir('entrar.html?esqueci=1'), child: const Text('Esqueci minha senha', style: TextStyle(color: ouro))),
-                    TextButton(onPressed: () => abrir('entrar.html'), child: const Text('Criar conta (abre o site)', style: TextStyle(color: ouro))),
+                    const SizedBox(height: 10),
                   ]),
                 ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 18),
+                child: Text('Acesso somente por convite.\nSem convite, não é possível criar conta.', textAlign: TextAlign.center, style: TextStyle(color: suave, fontSize: 12)),
               ),
             ]),
           ),
