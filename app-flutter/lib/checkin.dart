@@ -1,0 +1,214 @@
+// Check-in: GPS nativo, lugares da Comunidade + lugares do mapa (OpenStreetMap) em ~700 m, busca por nome.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as m;
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
+import 'comum.dart';
+
+const _overpass = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+
+double distM(double a1, double o1, double a2, double o2) {
+  const r = 6371000.0;
+  double rad(double g) => g * m.pi / 180;
+  final dl = rad(a2 - a1), dn = rad(o2 - o1);
+  final x = m.sin(dl / 2) * m.sin(dl / 2) + m.cos(rad(a1)) * m.cos(rad(a2)) * m.sin(dn / 2) * m.sin(dn / 2);
+  return 2 * r * m.asin(m.min(1, m.sqrt(x)));
+}
+
+class Lugar {
+  final String? id; // null = vem do mapa, ainda não cadastrado
+  final String nome, tipo, endereco, cidade, uf;
+  final double lat, lng;
+  final num raio;
+  double dist;
+  final bool jaFez;
+  Lugar({this.id, required this.nome, this.tipo = '', this.endereco = '', this.cidade = '', this.uf = '', required this.lat, required this.lng, this.raio = 150, this.dist = 0, this.jaFez = false});
+}
+
+class TelaCheckin extends StatefulWidget {
+  const TelaCheckin({super.key});
+  @override
+  State<TelaCheckin> createState() => _TelaCheckinState();
+}
+
+class _TelaCheckinState extends State<TelaCheckin> {
+  Position? pos;
+  bool provisoria = true, buscandoGps = true, carregando = false;
+  String? erroGps;
+  final lista = <Lugar>[];
+  final busca = TextEditingController();
+  Timer? _deb;
+  bool modoBusca = false;
+
+  @override
+  void initState() { super.initState(); iniciar(); }
+
+  @override
+  void dispose() { _deb?.cancel(); super.dispose(); }
+
+  Future<void> iniciar() async {
+    setState(() { buscandoGps = true; erroGps = null; });
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) { setState(() { erroGps = 'Ligue o GPS do celular.'; buscandoGps = false; }); return; }
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        setState(() { erroGps = 'Permita o acesso à localização para fazer check-in.'; buscandoGps = false; });
+        return;
+      }
+      // 1) última posição conhecida: abre a lista na hora
+      final rapida = await Geolocator.getLastKnownPosition();
+      if (rapida != null) { pos = rapida; provisoria = true; carregar(); }
+      // 2) posição fina
+      final fina = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 12)));
+      final mudou = pos == null || distM(pos!.latitude, pos!.longitude, fina.latitude, fina.longitude) > 150;
+      pos = fina; provisoria = false;
+      if (mounted) setState(() => buscandoGps = false);
+      if (mudou || lista.isEmpty) { await carregar(); } else { reordenar(); }
+    } catch (_) {
+      if (pos == null && mounted) setState(() => erroGps = 'Não consegui pegar sua localização. Tente de novo.');
+    }
+    if (mounted) setState(() => buscandoGps = false);
+  }
+
+  void reordenar() {
+    if (pos == null) return;
+    for (final l in lista) { l.dist = distM(pos!.latitude, pos!.longitude, l.lat, l.lng); }
+    lista.sort((a, b) => a.dist.compareTo(b.dist));
+    if (mounted) setState(() {});
+  }
+
+  Future<void> carregar() async {
+    if (pos == null) return;
+    final p = pos!;
+    setState(() => carregando = true);
+    final ids = <String>{};
+    final novos = <Lugar>[];
+    void juntar(List<Lugar> l) {
+      for (final x in l) {
+        final chave = x.id ?? '${x.nome.toLowerCase()}|${x.lat.toStringAsFixed(4)}';
+        if (ids.add(chave)) novos.add(x);
+      }
+    }
+    // Comunidade e mapa em paralelo; cada um aparece assim que chega
+    final f1 = _nossos(p).then((l) { juntar(l); _mostrar(novos, p); });
+    final f2 = _mapa(p).then((l) { juntar(l); _mostrar(novos, p); });
+    await Future.wait([f1.catchError((_) {}), f2.catchError((_) {})]);
+    if (mounted) setState(() => carregando = false);
+  }
+
+  void _mostrar(List<Lugar> novos, Position p) {
+    if (!mounted) return;
+    // lugar da Comunidade vence o igual do mapa
+    final porNome = <String, Lugar>{};
+    for (final l in novos) {
+      final k = '${l.nome.toLowerCase()}|${l.lat.toStringAsFixed(3)}';
+      if (!porNome.containsKey(k) || (porNome[k]!.id == null && l.id != null)) porNome[k] = l;
+    }
+    for (final l in porNome.values) { l.dist = distM(p.latitude, p.longitude, l.lat, l.lng); }
+    final ord = porNome.values.toList()..sort((a, b) => a.dist.compareTo(b.dist));
+    setState(() { lista..clear()..addAll(ord.where((l) => l.dist < 3000)); });
+  }
+
+  Future<List<Lugar>> _nossos(Position p) async {
+    final r = await sb.rpc('lugares_lista', params: {'p_lat': p.latitude, 'p_lng': p.longitude, 'p_modo': 'perto', 'p_km': 30, 'p_limite': 30});
+    return (r as List).cast<Map<String, dynamic>>().map(_deRegistro).toList();
+  }
+
+  Lugar _deRegistro(Map<String, dynamic> d) => Lugar(
+        id: '${d['id']}', nome: '${d['nome']}', tipo: '${d['tipo'] ?? ''}', endereco: '${d['endereco'] ?? ''}', cidade: '${d['cidade'] ?? ''}', uf: '${d['uf'] ?? ''}',
+        lat: (d['lat'] as num).toDouble(), lng: (d['lng'] as num).toDouble(), raio: (d['raio_m'] as num?) ?? 150,
+        jaFez: d['meu_ultimo'] != null && DateTime.now().difference(DateTime.parse('${d['meu_ultimo']}')).inHours < 6,
+      );
+
+  Future<List<Lugar>> _mapa(Position p) async {
+    final q = '[out:json][timeout:6];('
+        'nwr(around:700,${p.latitude},${p.longitude})["amenity"~"^(nightclub|bar|pub|stripclub|swingerclub|love_hotel|biergarten|events_venue|restaurant|cafe|casino|theatre)\$"]["name"];'
+        'nwr(around:700,${p.latitude},${p.longitude})["tourism"~"^(motel|hotel|guest_house|hostel)\$"]["name"];'
+        ');out center 80;';
+    Future<List<Lugar>> um(String url) async {
+      final r = await http.post(Uri.parse(url), body: {'data': q}).timeout(const Duration(seconds: 7));
+      if (r.statusCode != 200) throw Exception('http');
+      final j = jsonDecode(r.body) as Map<String, dynamic>;
+      return ((j['elements'] as List?) ?? []).map<Lugar?>((e) {
+        final t = (e['tags'] as Map?) ?? {};
+        final lat = (e['lat'] ?? (e['center'] as Map?)?['lat']) as num?, lng = (e['lon'] ?? (e['center'] as Map?)?['lon']) as num?;
+        if (t['name'] == null || lat == null || lng == null) return null;
+        return Lugar(nome: '${t['name']}', tipo: '${t['amenity'] ?? t['tourism'] ?? ''}', endereco: [t['addr:street'], t['addr:housenumber']].where((x) => x != null).join(', '), cidade: '${t['addr:city'] ?? ''}', lat: lat.toDouble(), lng: lng.toDouble());
+      }).whereType<Lugar>().toList();
+    }
+    return Future.any(_overpass.map(um));
+  }
+
+  Future<void> pesquisar(String t) async {
+    _deb?.cancel();
+    if (t.trim().length < 2) { setState(() => modoBusca = false); carregar(); return; }
+    _deb = Timer(const Duration(milliseconds: 450), () async {
+      setState(() { modoBusca = true; carregando = true; });
+      try {
+        final r = await sb.rpc('buscar_lugares', params: {'p_busca': t.trim(), 'p_lat': pos?.latitude, 'p_lng': pos?.longitude});
+        final l = (r as List).cast<Map<String, dynamic>>().map((d) {
+          final x = _deRegistro({...d, 'lat': d['lat'] ?? 0, 'lng': d['lng'] ?? 0});
+          if (pos != null) x.dist = distM(pos!.latitude, pos!.longitude, x.lat, x.lng);
+          return x;
+        }).toList();
+        if (mounted) setState(() { lista..clear()..addAll(l); });
+      } catch (_) {}
+      if (mounted) setState(() => carregando = false);
+    });
+  }
+
+  Future<void> fazer(Lugar l) async {
+    if (pos == null || provisoria) { aviso(context, 'Aguarde o GPS confirmar onde você está.'); return; }
+    try {
+      String id = l.id ?? '';
+      if (l.id == null) {
+        final r = await sb.rpc('criar_lugar_aqui', params: {'p_nome': l.nome, 'p_lat': l.lat, 'p_lng': l.lng, 'p_cidade': l.cidade.isEmpty ? null : l.cidade, 'p_uf': l.uf.isEmpty ? null : l.uf, 'p_endereco': l.endereco.isEmpty ? null : l.endereco});
+        id = '$r';
+      }
+      final r = await sb.rpc('fazer_checkin', params: {'p_lugar': id, 'p_lat': pos!.latitude, 'p_lng': pos!.longitude, 'p_precisao': pos!.accuracy.round(), 'p_visivel': 'feed', 'p_evento': null});
+      final x = (r is List && r.isNotEmpty) ? r.first : r;
+      if (x is Map && x['ok'] == true) { if (mounted) aviso(context, '${x['mensagem'] ?? 'Check-in feito ✓'}'); carregar(); }
+      else { if (mounted) aviso(context, '${(x is Map ? x['mensagem'] : null) ?? 'Não foi possível fazer o check-in.'}'); }
+    } catch (e) { if (mounted) aviso(context, 'Não foi possível fazer o check-in.'); }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(backgroundColor: cartao, title: const Text('Check-in'), actions: [IconButton(onPressed: iniciar, icon: const Icon(Icons.my_location, color: ouro))]),
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.all(10),
+            child: TextField(controller: busca, onChanged: pesquisar, decoration: const InputDecoration(hintText: 'Buscar lugar pelo nome', prefixIcon: Icon(Icons.search), isDense: true)),
+          ),
+          if (buscandoGps) const LinearProgressIndicator(color: ouro, minHeight: 2),
+          if (erroGps != null) Padding(padding: const EdgeInsets.all(16), child: Text(erroGps!, style: const TextStyle(color: erro))),
+          if (pos != null && !modoBusca) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(provisoria ? 'Confirmando sua posição…' : 'Lugares perto de você (até ~700 m)', style: const TextStyle(color: suave, fontSize: 12))),
+          Expanded(
+            child: lista.isEmpty && !carregando
+                ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(modoBusca ? 'Nenhum lugar com esse nome.' : 'Nenhum lugar encontrado perto de você. Use a busca pelo nome.', textAlign: TextAlign.center, style: const TextStyle(color: suave))))
+                : ListView.separated(
+                    itemCount: lista.length + (carregando ? 1 : 0),
+                    separatorBuilder: (_, __) => const Divider(height: 1, color: linha),
+                    itemBuilder: (c, i) {
+                      if (i >= lista.length) return const Padding(padding: EdgeInsets.all(16), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: ouro, strokeWidth: 2))));
+                      final l = lista[i];
+                      final dentro = pos != null && !provisoria && l.dist <= (l.raio > 0 ? l.raio : 150) + (pos!.accuracy > 60 ? 0 : 0);
+                      return ListTile(
+                        title: Text(l.nome, style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text([if (l.tipo.isNotEmpty) l.tipo, [l.endereco, l.cidade].where((e) => e.isNotEmpty).join(', ')].where((e) => e.isNotEmpty).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: suave)),
+                        trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                          Text(l.dist < 1000 ? '${l.dist.round()} m' : '${(l.dist / 1000).toStringAsFixed(1)} km', style: const TextStyle(color: suave, fontSize: 12)),
+                          const SizedBox(height: 4),
+                          if (l.jaFez) const Text('✓ Feito', style: TextStyle(color: ouro, fontWeight: FontWeight.w700))
+                          else SizedBox(height: 30, child: FilledButton(onPressed: dentro ? () => fazer(l) : null, style: FilledButton.styleFrom(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408), padding: const EdgeInsets.symmetric(horizontal: 12)), child: Text(provisoria ? 'Aguarde…' : (dentro ? 'Check-in' : 'Longe')))),
+                        ]),
+                      );
+                    },
+                  ),
+          ),
+        ]),
+      );
+}

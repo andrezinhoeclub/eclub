@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'chat.dart';
+import 'checkin.dart';
 import 'comum.dart';
 import 'feed.dart';
 
@@ -45,6 +46,7 @@ class _CascaState extends State<Casca> {
         backgroundColor: cartao,
         title: const Text('Comunidade Liberal', style: TextStyle(color: ouro, fontStyle: FontStyle.italic)),
         actions: [
+          IconButton(icon: const Icon(Icons.place, color: ouro), tooltip: 'Check-in', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaCheckin()))),
           IconButton(icon: const Icon(Icons.mail_outline, color: ouro), tooltip: 'Mensagens', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Mensagens')), body: const Conversas())))),
           IconButton(icon: const Icon(Icons.person_outline, color: ouro), tooltip: 'Meu perfil', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MeuPerfil()))),
         ],
