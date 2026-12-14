@@ -159,6 +159,23 @@ class _TelaCheckinState extends State<TelaCheckin> {
     );
   }
 
+  // Plano B do mapa: Photon (OpenStreetMap), lugares mais perto do ponto
+  Future<List<Lugar>> _photon(Position p) async {
+    final u = Uri.parse('https://photon.komoot.io/reverse?lon=${p.longitude}&lat=${p.latitude}&radius=${(raio / 1000).toStringAsFixed(2)}&limit=50');
+    final r = await http.get(u, headers: {'User-Agent': 'ComunidadeLiberal/3.0 (app Android; comunidadeliberal.com.br)'}).timeout(const Duration(seconds: 10));
+    if (r.statusCode != 200) throw Exception('http ${r.statusCode}');
+    final j = jsonDecode(r.body) as Map<String, dynamic>;
+    const chaves = {'amenity', 'shop', 'tourism', 'leisure', 'office'};
+    final out = <Lugar>[];
+    for (final f in ((j['features'] as List?) ?? [])) {
+      final pr = (f['properties'] as Map?) ?? {};
+      final co = (f['geometry']?['coordinates'] as List?) ?? [];
+      if (pr['name'] == null || co.length < 2 || !chaves.contains(pr['osm_key'])) continue;
+      out.add(Lugar(nome: '${pr['name']}', tipo: _rotulo('${pr['osm_value'] ?? ''}'), endereco: [pr['street'], pr['housenumber']].where((x) => x != null).join(', '), cidade: '${pr['city'] ?? ''}', lat: (co[1] as num).toDouble(), lng: (co[0] as num).toDouble()));
+    }
+    return out;
+  }
+
   Future<List<Lugar>> _mapa(Position p) async {
     const ruido = '^(parking|parking_space|parking_entrance|bicycle_parking|bench|toilets|waste_basket|recycling|post_box|vending_machine|bicycle_rental|charging_station|shelter|drinking_water|fountain)\$';
     final r0 = '(around:$raio,${p.latitude},${p.longitude})';
@@ -182,9 +199,13 @@ class _TelaCheckinState extends State<TelaCheckin> {
     }
     final erros = <String>[];
     try {
-      return await _primeiro<List<Lugar>>(_overpass.map<Future<List<Lugar>> Function()>((u) => () => um(u).catchError((Object e) { erros.add('${Uri.parse(u).host}: ${e.toString().split('\n').first}'); throw e; })).toList());
+      final tentativas = <Future<List<Lugar>> Function()>[
+        () => _photon(p).catchError((Object e) { erros.add('photon: ${e.toString().split('\n').first}'); throw e; }),
+        ..._overpass.map<Future<List<Lugar>> Function()>((u) => () => um(u).catchError((Object e) { erros.add('${Uri.parse(u).host}: ${e.toString().split('\n').first}'); throw e; })),
+      ];
+      return await _primeiro<List<Lugar>>(tentativas);
     } catch (_) {
-      erroMapa = erros.take(2).join(' | ');
+      erroMapa = erros.take(3).join(' | ');
       rethrow;
     }
   }
@@ -254,7 +275,7 @@ class _TelaCheckinState extends State<TelaCheckin> {
           if (buscandoGps) const LinearProgressIndicator(color: ouro, minHeight: 2),
           if (erroGps != null) Padding(padding: const EdgeInsets.all(16), child: Text(erroGps!, style: const TextStyle(color: erro))),
           if (pos != null && !modoBusca) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(provisoria ? 'Confirmando sua posição…' : 'Lugares em até $raio m de você', style: const TextStyle(color: suave, fontSize: 12))),
-          if (pos != null && !modoBusca && !carregando) Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Align(alignment: Alignment.centerLeft, child: Text('Comunidade: $nCom · Mapa: $nMapa · GPS ±${pos!.accuracy.round()} m', style: const TextStyle(color: suave, fontSize: 10)))),
+          if (pos != null && !modoBusca && !carregando) Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Align(alignment: Alignment.centerLeft, child: Text('Comunidade: $nCom · Mapa: $nMapa · GPS ±${pos!.accuracy.round()} m · © OpenStreetMap', style: const TextStyle(color: suave, fontSize: 10)))),
           if (pos != null && !modoBusca) Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () { raio = raio == 300 ? 700 : 300; carregar(); }, child: Text(raio == 300 ? 'Ampliar para 700 m' : 'Voltar para 300 m', style: const TextStyle(color: ouro, fontSize: 12)))),
           Expanded(
             child: lista.isEmpty && !carregando
