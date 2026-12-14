@@ -216,13 +216,45 @@ class _TelaCheckinState extends State<TelaCheckin> {
     _deb = Timer(const Duration(milliseconds: 450), () async {
       setState(() { modoBusca = true; carregando = true; });
       try {
-        final r = await sb.rpc('buscar_lugares', params: {'p_busca': t.trim(), 'p_lat': pos?.latitude, 'p_lng': pos?.longitude});
-        final l = (r as List).cast<Map<String, dynamic>>().map((d) {
-          final x = _deRegistro({...d, 'lat': d['lat'] ?? 0, 'lng': d['lng'] ?? 0});
-          if (pos != null) x.dist = distM(pos!.latitude, pos!.longitude, x.lat, x.lng);
-          return x;
-        }).toList();
-        if (mounted) setState(() { lista..clear()..addAll(l); });
+        final termo = t.trim();
+        final r = await sb.rpc('buscar_lugares', params: {'p_busca': termo, 'p_lat': pos?.latitude, 'p_lng': pos?.longitude});
+        final regs = (r as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        // O servidor pode não mandar a posição do lugar: pega na tabela, e sem posição NÃO calcula distância (antes dava ~5 mil km).
+        final semPos = regs.where((d) => num.tryParse('${d['lat'] ?? d['latitude']}') == null).map((d) => '${d['id']}').toList();
+        if (semPos.isNotEmpty) {
+          try {
+            final c = await sb.from('lugares').select('id, lat, lng').inFilter('id', semPos);
+            final mapa = {for (final e in (c as List)) '${e['id']}': e};
+            for (final d in regs) { final e = mapa['${d['id']}']; if (e != null) { d['lat'] = e['lat']; d['lng'] = e['lng']; } }
+          } catch (_) {}
+        }
+        final nossos = <Lugar>[];
+        for (final d in regs.take(8)) {
+          try {
+            final tem = num.tryParse('${d['lat'] ?? d['latitude']}') != null;
+            final x = _deRegistro(tem ? d : {...d, 'lat': 0, 'lng': 0});
+            x.dist = (tem && pos != null) ? distM(pos!.latitude, pos!.longitude, x.lat, x.lng) : double.nan;
+            nossos.add(x);
+          } catch (_) {}
+        }
+        if (mounted) setState(() { lista..clear()..addAll(nossos); });
+        // Também procura no mapa (Photon), como no site
+        try {
+          var url = 'https://photon.komoot.io/api/?limit=10&q=${Uri.encodeQueryComponent(termo)}';
+          if (pos != null) url += '&lat=${pos!.latitude}&lon=${pos!.longitude}&location_bias_scale=0.4';
+          final h = await http.get(Uri.parse(url), headers: {'User-Agent': 'ComunidadeLiberal/3.0 (app Android; comunidadeliberal.com.br)'}).timeout(const Duration(seconds: 8));
+          final j = jsonDecode(h.body) as Map<String, dynamic>;
+          final nomes = nossos.map((e) => e.nome.toLowerCase()).toSet();
+          for (final f in ((j['features'] as List?) ?? [])) {
+            final pr = (f['properties'] as Map?) ?? {};
+            final co = (f['geometry']?['coordinates'] as List?) ?? [];
+            if (pr['name'] == null || co.length < 2 || nomes.contains('${pr['name']}'.toLowerCase())) continue;
+            final x = Lugar(nome: '${pr['name']}', tipo: _rotulo('${pr['osm_value'] ?? ''}'), endereco: [pr['street'], pr['housenumber']].where((e) => e != null).join(', '), cidade: '${pr['city'] ?? pr['town'] ?? pr['village'] ?? ''}', lat: (co[1] as num).toDouble(), lng: (co[0] as num).toDouble());
+            x.dist = pos != null ? distM(pos!.latitude, pos!.longitude, x.lat, x.lng) : double.nan;
+            nossos.add(x);
+          }
+          if (mounted && termo == busca.text.trim()) setState(() { lista..clear()..addAll(nossos); });
+        } catch (_) {}
       } catch (_) {}
       if (mounted) setState(() => carregando = false);
     });
@@ -290,12 +322,12 @@ class _TelaCheckinState extends State<TelaCheckin> {
                     itemBuilder: (c, i) {
                       if (i >= lista.length) return const Padding(padding: EdgeInsets.all(16), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: ouro, strokeWidth: 2))));
                       final l = lista[i];
-                      final dentro = pos != null && !provisoria && l.dist <= (l.raio > 0 ? l.raio : 150) + (pos!.accuracy > 60 ? 0 : 0);
+                      final dentro = pos != null && !provisoria && (l.dist.isNaN || l.dist <= (l.raio > 0 ? l.raio : 150));
                       return ListTile(
                         title: Text(l.nome, style: const TextStyle(fontWeight: FontWeight.w700)),
                         subtitle: Text([if (l.tipo.isNotEmpty) l.tipo, [l.endereco, l.cidade].where((e) => e.isNotEmpty).join(', ')].where((e) => e.isNotEmpty).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: suave)),
                         trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                          Text(l.dist < 1000 ? '${l.dist.round()} m' : '${(l.dist / 1000).toStringAsFixed(1)} km', style: const TextStyle(color: suave, fontSize: 12)),
+                          Text(l.dist.isNaN ? '' : (l.dist < 1000 ? '${l.dist.round()} m' : '${(l.dist / 1000).toStringAsFixed(1)} km'), style: const TextStyle(color: suave, fontSize: 12)),
                           const SizedBox(height: 4),
                           if (l.jaFez) const Text('✓ Feito', style: TextStyle(color: ouro, fontWeight: FontWeight.w700))
                           else SizedBox(height: 30, child: FilledButton(onPressed: dentro ? () => fazer(l) : null, style: FilledButton.styleFrom(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408), padding: const EdgeInsets.symmetric(horizontal: 12)), child: Text(provisoria ? 'Aguarde…' : (dentro ? 'Check-in' : 'Longe')))),

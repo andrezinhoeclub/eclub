@@ -8,6 +8,20 @@ const cartao2 = Color(0xFF1E1A14), linha = Color(0xFF2B251C), suave = Color(0xFF
 const texto = Color(0xFFF3ECE0), erro = Color(0xFFE5484D);
 final ValueNotifier<double> escalaTexto = ValueNotifier<double>(1.0);
 
+/// Contadores das bolinhas vermelhas (rpc minhas_notificacoes), iguais ao site.
+final ValueNotifier<Map<String, int>> notif = ValueNotifier<Map<String, int>>({});
+Future<void> carregarNotif() async {
+  try {
+    final r = await sb.rpc('minhas_notificacoes');
+    final m = <String, int>{};
+    if (r is Map) { r.forEach((k, v) { if (v is num) m['$k'] = v.toInt(); }); }
+    m['menu_total'] = (m['privado'] ?? 0) + (m['depoimentos'] ?? 0) + (m['paqueras'] ?? 0) + (m['admin'] ?? 0);
+    notif.value = m;
+  } catch (_) {}
+}
+String bolinhaTxt(int? v) => (v == null || v <= 0) ? '' : (v > 99 ? '99+' : '$v');
+
+
 SupabaseClient get sb => Supabase.instance.client;
 
 final Map<String, String> _cacheLinks = {};

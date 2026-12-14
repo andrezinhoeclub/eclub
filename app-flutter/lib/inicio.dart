@@ -1,0 +1,269 @@
+// Início e Últimas no formato do APK: CL Ao Vivo (stories), botões de postar, abas Publicações/Histórico/Atividades.
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'aovivo.dart';
+import 'checkin.dart';
+import 'comum.dart';
+import 'feed.dart';
+import 'postar.dart';
+import 'social.dart';
+
+const _ufs = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+
+/// Pedido vindo da barra de cima: 1 = texto, 2 = foto.
+final ValueNotifier<int> pedidoCompor = ValueNotifier<int>(0);
+
+class Inicio extends StatefulWidget {
+  final String modo; // 'seguindo' ou 'ultimas'
+  const Inicio({super.key, required this.modo});
+  @override
+  State<Inicio> createState() => _InicioState();
+}
+
+class _InicioState extends State<Inicio> {
+  int aba = 0;
+  int recarga = 0;
+  String? uf;
+  List<Map<String, dynamic>> autores = [];
+  Map<String, int> qtd = {};
+  bool abrirCompor = false;
+  final texto_ = TextEditingController();
+  final fotosNovas = <Uint8List>[];
+  bool publicando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    pedidoCompor.addListener(_pedido);
+    carregarBarra();
+    carregarEstados();
+  }
+
+  @override
+  void dispose() { pedidoCompor.removeListener(_pedido); super.dispose(); }
+
+  void _pedido() {
+    final v = pedidoCompor.value;
+    if (v == 0 || !mounted) return;
+    pedidoCompor.value = 0;
+    setState(() { abrirCompor = true; aba = 0; });
+    if (v == 2) anexar();
+  }
+
+  Future<void> carregarBarra() async {
+    try {
+      final r = await sb.rpc('aovivo_barra', params: {'p_uf': uf, 'p_limite': 40, 'p_pular': 0});
+      final l = (r as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (mounted) setState(() => autores = l);
+    } catch (_) {}
+  }
+
+  Future<void> carregarEstados() async {
+    try {
+      final r = await sb.rpc('aovivo_estados');
+      final m = <String, int>{};
+      for (final e in (r as List)) { m['${e['uf']}'] = (e['qtd'] as num).toInt(); }
+      if (mounted) setState(() => qtd = m);
+    } catch (_) {}
+  }
+
+  Future<void> anexar() async {
+    if (fotosNovas.length >= 4) { aviso(context, 'No máximo 4 fotos por publicação.'); return; }
+    final b = await escolherFoto(context);
+    if (b != null && mounted) setState(() { fotosNovas.add(b); abrirCompor = true; });
+  }
+
+  Future<void> publicar() async {
+    final t = texto_.text.trim();
+    if ((t.isEmpty && fotosNovas.isEmpty) || publicando) return;
+    setState(() => publicando = true);
+    final caminhos = <String>[];
+    try {
+      for (final b in fotosNovas) { caminhos.add(await subirFoto(b, album: 'post', prefixo: 'post-')); }
+      await sb.from('posts').insert({'autor': sb.auth.currentUser!.id, 'texto': t.isEmpty ? null : t, 'fotos': caminhos});
+      texto_.clear();
+      fotosNovas.clear();
+      FocusManager.instance.primaryFocus?.unfocus();
+      if (mounted) setState(() { abrirCompor = false; recarga++; });
+    } catch (_) {
+      await apagarFotosEnviadas(caminhos);
+      if (mounted) aviso(context, 'Não foi possível publicar. Tente de novo.');
+    }
+    if (mounted) setState(() => publicando = false);
+  }
+
+  Widget _botao(String t, VoidCallback f) => Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: InkWell(
+            onTap: f,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+              child: Text(t, style: const TextStyle(fontSize: 12.5)),
+            ),
+          ),
+        ),
+      );
+
+  Widget _aba(String t, int i) => Expanded(
+        child: InkWell(
+          onTap: () => setState(() => aba = i),
+          child: Container(
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: aba == i ? ouro : linha, width: aba == i ? 2 : 1))),
+            child: Text(t, style: TextStyle(color: aba == i ? ouro : suave, fontWeight: aba == i ? FontWeight.w700 : FontWeight.w500)),
+          ),
+        ),
+      );
+
+  Widget _story(Map<String, dynamic> a) {
+    final novo = (a['nao_vistos'] ?? 0) is num && (a['nao_vistos'] as num) > 0;
+    return GestureDetector(
+      onTap: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => VerAoVivo(autor: a))); carregarBarra(); },
+      child: Container(
+        width: 66,
+        margin: const EdgeInsets.only(right: 8),
+        child: Column(children: [
+          Container(
+            padding: const EdgeInsets.all(2.5),
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: novo ? const Color(0xFF51B36A) : ouro.withOpacity(.5), width: 2)),
+            child: Avatar(caminho: a['foto_perfil'] as String?, apelido: '${a['apelido']}', tam: 50),
+          ),
+          const SizedBox(height: 3),
+          Text('${a['apelido']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+        ]),
+      ),
+    );
+  }
+
+  Widget get _aoVivo {
+    final total = qtd.values.fold<int>(0, (a, b) => a + b);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Text('CL Ao Vivo', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          const Spacer(),
+          DropdownButton<String?>(
+            value: uf,
+            dropdownColor: cartao2,
+            underline: const SizedBox(),
+            isDense: true,
+            items: [
+              DropdownMenuItem<String?>(value: null, child: Text('todos estados ($total)', style: const TextStyle(fontSize: 13))),
+              for (final u in _ufs) DropdownMenuItem<String?>(value: u, child: Text('$u (${qtd[u] ?? 0})', style: const TextStyle(fontSize: 13))),
+            ],
+            onChanged: (v) { setState(() => uf = v); carregarBarra(); },
+          ),
+        ]),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 88,
+          child: autores.isEmpty
+              ? const Center(child: Text('Ninguém no Ao Vivo agora.', style: TextStyle(color: suave, fontSize: 12)))
+              : ListView(scrollDirection: Axis.horizontal, children: autores.map(_story).toList()),
+        ),
+      ]),
+    );
+  }
+
+  Widget get _compor => Container(
+        margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('🚫 Proibido rosto à mostra nas fotos (nem olho, nariz ou boca). Ao escolher a foto, o app procura os rostos e esconde; você confere antes de publicar.', style: TextStyle(color: suave, fontSize: 12)),
+          const SizedBox(height: 8),
+          TextField(controller: texto_, maxLength: 2000, minLines: 2, maxLines: 5, decoration: const InputDecoration(hintText: 'O que vocês querem compartilhar?', counterText: '')),
+          if (fotosNovas.isNotEmpty)
+            SizedBox(
+              height: 76,
+              child: ListView(scrollDirection: Axis.horizontal, children: [
+                for (var i = 0; i < fotosNovas.length; i++)
+                  Stack(children: [
+                    Padding(padding: const EdgeInsets.only(top: 8, right: 8), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(fotosNovas[i], width: 64, height: 64, fit: BoxFit.cover))),
+                    Positioned(right: 0, top: 0, child: GestureDetector(onTap: () => setState(() => fotosNovas.removeAt(i)), child: const CircleAvatar(radius: 10, backgroundColor: erro, child: Icon(Icons.close, size: 12, color: Colors.white)))),
+                  ]),
+              ]),
+            ),
+          const SizedBox(height: 8),
+          Row(children: [
+            OutlinedButton.icon(onPressed: publicando ? null : anexar, icon: const Icon(Icons.add_a_photo_outlined, size: 18), label: const Text('Foto (até 4)')),
+            const Spacer(),
+            TextButton(onPressed: () => setState(() => abrirCompor = false), child: const Text('Fechar', style: TextStyle(color: suave))),
+            FilledButton(onPressed: publicando ? null : publicar, style: FilledButton.styleFrom(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408)), child: Text(publicando ? '...' : 'Publicar')),
+          ]),
+        ]),
+      );
+
+  Widget get _cabecalho => Column(children: [
+        _aoVivo,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(5, 0, 5, 8),
+          child: Row(children: [
+            _botao('✏️ Texto', () => setState(() => abrirCompor = !abrirCompor)),
+            _botao('🖼️ Foto', anexar),
+            _botao('🎬 Vídeo', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/inicio.html'), mode: LaunchMode.externalApplication)),
+            _botao('📍 Check-in', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaCheckin()))),
+          ]),
+        ),
+        if (abrirCompor) _compor,
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Row(children: [_aba('Publicações', 0), _aba('Histórico', 1), _aba('Atividades', 2)])),
+      ]);
+
+  @override
+  Widget build(BuildContext context) {
+    if (aba == 2) {
+      return ListView(children: [_cabecalho, const Atividades()]);
+    }
+    return Feed(
+      key: ValueKey('${widget.modo}-$aba-$recarga'),
+      modo: aba == 1 ? 'autor' : widget.modo,
+      autor: aba == 1 ? sb.auth.currentUser!.id : null,
+      topo: _cabecalho,
+      vazio: aba == 1
+          ? 'Você ainda não publicou nada. Use os botões Texto ou Foto.'
+          : (widget.modo == 'ultimas' ? 'Ainda não há publicações.' : 'Aqui aparecem as publicações de quem você segue. Abra as "Últimas" na barra de baixo para conhecer membros e seguir.'),
+    );
+  }
+}
+
+class Atividades extends StatefulWidget {
+  const Atividades({super.key});
+  @override
+  State<Atividades> createState() => _AtividadesState();
+}
+
+class _AtividadesState extends State<Atividades> {
+  List<Map<String, dynamic>>? l;
+  @override
+  void initState() {
+    super.initState();
+    sb.rpc('marcar_visto', params: {'p_chave': 'fotolog'}).then((_) => carregarNotif(), onError: (_) {});
+    sb.rpc('minhas_atividades', params: {'p_limite': 50}).then((r) {
+      if (mounted) setState(() => l = (r as List).map((e) => Map<String, dynamic>.from(e as Map)).toList());
+    }, onError: (_) { if (mounted) setState(() => l = []); });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (l == null) return const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(color: ouro)));
+    if (l!.isEmpty) return const Padding(padding: EdgeInsets.all(24), child: Text('Quando alguém curtir, comentar ou começar a seguir vocês, aparece aqui.', style: TextStyle(color: suave)));
+    const txt = {'curtiu': 'curtiu sua publicação ❤️', 'comentou': 'comentou sua publicação 💬', 'seguiu': 'começou a seguir vocês ➕'};
+    return Column(children: [
+      for (final a in l!)
+        ListTile(
+          onTap: () { if (a['quem'] != null) Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: '${a['quem']}'))); },
+          title: Text('${a['apelido'] ?? ''} ${txt[a['tipo']] ?? ''}'),
+          subtitle: Text(tempo(a['quando'] as String?), style: const TextStyle(color: suave, fontSize: 12)),
+        ),
+    ]);
+  }
+}

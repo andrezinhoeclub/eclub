@@ -2,13 +2,13 @@
 import 'package:flutter/material.dart';
 import 'comum.dart';
 import 'social.dart';
-import 'postar.dart';
-import 'dart:typed_data';
 
 class Feed extends StatefulWidget {
   final String modo;
   final String? autor;
-  const Feed({super.key, required this.modo, this.autor});
+  final Widget? topo;
+  final String vazio;
+  const Feed({super.key, required this.modo, this.autor, this.topo, this.vazio = 'Ainda não há publicações.'});
   @override
   State<Feed> createState() => _FeedState();
 }
@@ -17,9 +17,6 @@ class _FeedState extends State<Feed> {
   final itens = <Map<String, dynamic>>[];
   bool carregando = false, acabou = false, erroCarga = false;
   String? ultimo;
-  final texto_ = TextEditingController();
-  bool publicando = false;
-  final fotosNovas = <Uint8List>[];
 
   @override
   void initState() { super.initState(); carregar(true); }
@@ -38,61 +35,14 @@ class _FeedState extends State<Feed> {
     if (mounted) setState(() => carregando = false);
   }
 
-  Future<void> anexar() async {
-    if (fotosNovas.length >= 4) { aviso(context, 'No máximo 4 fotos por publicação.'); return; }
-    final b = await escolherFoto(context);
-    if (b != null && mounted) setState(() => fotosNovas.add(b));
-  }
-
-  Future<void> publicar() async {
-    final t = texto_.text.trim();
-    if ((t.isEmpty && fotosNovas.isEmpty) || publicando) return;
-    setState(() => publicando = true);
-    final caminhos = <String>[];
-    try {
-      for (final b in fotosNovas) { caminhos.add(await subirFoto(b, album: 'post', prefixo: 'post-')); }
-      await sb.from('posts').insert({'autor': sb.auth.currentUser!.id, 'texto': t.isEmpty ? null : t, 'fotos': caminhos});
-      texto_.clear();
-      fotosNovas.clear();
-      FocusManager.instance.primaryFocus?.unfocus();
-      await carregar(true);
-    } catch (_) {
-      await apagarFotosEnviadas(caminhos);
-      if (mounted) aviso(context, 'Não foi possível publicar. Tente de novo.');
-    }
-    if (mounted) setState(() => publicando = false);
-  }
-
   @override
   Widget build(BuildContext context) => RefreshIndicator(
         color: ouro,
         onRefresh: () => carregar(true),
         child: ListView(children: [
-          if (widget.autor == null)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: linha))),
-              child: Column(children: [
-                Row(children: [
-                  Expanded(child: TextField(controller: texto_, maxLength: 1000, decoration: const InputDecoration(hintText: 'No que você está pensando?', counterText: ''))),
-                  IconButton(onPressed: publicando ? null : anexar, icon: const Icon(Icons.add_a_photo_outlined, color: ouro), tooltip: 'Foto'),
-                  FilledButton(onPressed: publicando ? null : publicar, style: FilledButton.styleFrom(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408)), child: Text(publicando ? '...' : 'Postar')),
-                ]),
-                if (fotosNovas.isNotEmpty)
-                  SizedBox(
-                    height: 76,
-                    child: ListView(scrollDirection: Axis.horizontal, children: [
-                      for (var i = 0; i < fotosNovas.length; i++)
-                        Stack(children: [
-                          Padding(padding: const EdgeInsets.only(top: 8, right: 8), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(fotosNovas[i], width: 64, height: 64, fit: BoxFit.cover))),
-                          Positioned(right: 0, top: 0, child: GestureDetector(onTap: () => setState(() => fotosNovas.removeAt(i)), child: const CircleAvatar(radius: 10, backgroundColor: erro, child: Icon(Icons.close, size: 12, color: Colors.white)))),
-                        ]),
-                    ]),
-                  ),
-              ]),
-            ),
+          if (widget.topo != null) widget.topo!,
           ...itens.map((p) => Cartao(key: ValueKey(p['id']), p: p, aoMudar: () => carregar(true))),
-          if (itens.isEmpty && !carregando) Padding(padding: const EdgeInsets.all(32), child: Center(child: Text(erroCarga ? 'Erro ao carregar as publicações.' : 'Ainda não há publicações.', style: const TextStyle(color: suave)))),
+          if (itens.isEmpty && !carregando) Padding(padding: const EdgeInsets.all(32), child: Center(child: Text(erroCarga ? 'Erro ao carregar as publicações.' : widget.vazio, textAlign: TextAlign.center, style: const TextStyle(color: suave)))),
           if (carregando) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator(color: ouro))),
           if (!acabou && !carregando && itens.isNotEmpty) TextButton(onPressed: () => carregar(false), child: const Text('Ver mais', style: TextStyle(color: ouro))),
           const SizedBox(height: 24),
@@ -182,10 +132,10 @@ class _CartaoState extends State<Cartao> {
           child: Row(children: [
             GestureDetector(onTap: () { if (p['autor'] != null) Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: '${p['autor']}'))); }, child: Avatar(caminho: p['foto_perfil'] as String?, apelido: '${p['apelido'] ?? ''}', tam: 38)),
             const SizedBox(width: 10),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () { if (p['autor'] != null) Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: '${p['autor']}'))); }, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${p['apelido'] ?? ''}${p['uf'] != null ? ' · ${p['uf']}' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
               Text(tempo(p['criado_em'] as String?), style: const TextStyle(color: suave, fontSize: 12)),
-            ])),
+            ]))),
             IconButton(onPressed: menu, icon: const Icon(Icons.more_vert, color: suave)),
           ]),
         ),
