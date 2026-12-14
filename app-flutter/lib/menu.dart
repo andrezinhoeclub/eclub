@@ -10,6 +10,7 @@ import 'comum.dart';
 import 'conta.dart';
 import 'editar.dart';
 import 'social.dart';
+import 'avaliacao.dart';
 import 'eventos.dart';
 import 'ranking.dart';
 
@@ -52,6 +53,8 @@ class _TelaMenuState extends State<TelaMenu> {
   Widget build(BuildContext context) {
     final minhas = <_Item>[
       _Item(Icons.markunread_mailbox_outlined, 'Meus recados', () => _abrir(const TelaRecados())),
+      _Item(Icons.photo_camera_back_outlined, 'Meu fotolog', () => _abrir(const TelaFotolog())),
+      _Item(Icons.star_outline, 'Avaliar amigos', () => _abrir(const TelaAvaliar())),
       _Item(Icons.people_outline, 'Meus amigos', () => _abrir(const TelaAmigos())),
       _Item(Icons.rss_feed, 'Seguidores', () => _abrir(const TelaSeguidores())),
       _Item(Icons.favorite_border, 'Paqueras e favoritos', () => _abrir(const TelaPaqueras())),

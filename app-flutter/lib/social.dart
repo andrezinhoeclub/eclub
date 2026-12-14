@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'chat.dart';
 import 'comum.dart';
+import 'avaliacao.dart';
 
 Future<List<Map<String, dynamic>>> _lista(String nome, [Map<String, dynamic>? p]) async {
   final r = await sb.rpc(nome, params: p);
@@ -274,6 +275,7 @@ class PerfilMembro extends StatefulWidget {
 class _PerfilMembroState extends State<PerfilMembro> {
   Map<String, dynamic>? p;
   Map<String, dynamic> r = {}, n = {};
+  List<String> medalhas = [];
   bool carregando = true;
   final eu = sb.auth.currentUser!.id;
 
@@ -285,9 +287,10 @@ class _PerfilMembroState extends State<PerfilMembro> {
   }
 
   Future<void> carregar() async {
-    try { p = await sb.from('perfis_publicos').select('id, apelido, tipo, cidade, uf, bio, foto_perfil, ultimo_acesso, procura').eq('id', widget.id).maybeSingle(); } catch (_) {}
+    try { p = await sb.from('perfis_publicos').select('id, apelido, tipo, sexo_1, sexo_2, cidade, uf, bio, foto_perfil, ultimo_acesso, procura').eq('id', widget.id).maybeSingle(); } catch (_) {}
     try { final l = await _lista('relacao_com', {'p_id': widget.id}); r = l.isNotEmpty ? l.first : {}; } catch (_) {}
     try { final l = await _lista('numeros_perfil', {'p_id': widget.id}); n = l.isNotEmpty ? l.first : {}; } catch (_) {}
+    if (p != null) medalhas = await medalhasDe(widget.id, p!);
     if (mounted) setState(() => carregando = false);
   }
 
@@ -349,6 +352,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
           _num('${n['publicacoes'] ?? 0}', 'Posts'),
           _num('${r['amigos'] ?? 0}', 'Amigos'),
         ]),
+        if (medalhas.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 4, children: [for (final m in medalhas) Chip(label: Text(m, style: const TextStyle(fontSize: 12)), backgroundColor: cartao2, visualDensity: VisualDensity.compact)])),
         if (tipoT.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Center(child: Text('Vocês são: $tipoT${r['intimo'] == true ? ' · 🔥 Íntimo' : ''}', style: const TextStyle(color: ouro)))),
         if ((p!['bio'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 14), child: Text('${p!['bio']}')),
         if (!meu) ...[
@@ -365,6 +369,8 @@ class _PerfilMembroState extends State<PerfilMembro> {
             _bt(r['retribuida'] == true ? '💞 Retribuída' : r['paquerei'] == true ? '💘 Paquerado' : '💘 Paquerar', () => rpc('paquerar', {'p_id': widget.id})),
             _bt(r['favorito'] == true ? '⭐ Favorito' : '⭐ Favoritar', () => rpc('favoritar', {'p_id': widget.id})),
             _bt('💬 Mensagem', () => Navigator.push(context, MaterialPageRoute(builder: (_) => Conversa(outro: widget.id, apelido: nome))), ouroBt: true),
+            _bt('📷 Fotolog', () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaFotolog(id: widget.id)))),
+            if (am == 'amigos' && r['tipo'] == 'real') _bt('⭐ Avaliar', () async { await avaliarPerfil(context, widget.id); carregar(); }),
             _bt('✉️ Recados', () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaRecados(perfil: widget.id)))),
             if (r['posso_depoimento'] == true) _bt('📝 Depoimento', () async {
               final t = await _pedirTexto(context, 'Depoimento para $nome', 'Conte como é a amizade de vocês');
