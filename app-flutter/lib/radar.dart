@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'chat.dart';
 import 'comum.dart';
+import 'social.dart';
 
 String _km(num n) => '${n.toStringAsFixed(1).replaceAll('.', ',')} km';
 String _icone(String? t) => t == 'casal' ? '💑' : t == 'solteira' ? '👩' : '👨';
@@ -178,7 +179,7 @@ class _Pessoa extends StatelessWidget {
     final url = p['_url'] as String?;
     final dist = p['distancia_km'];
     return GestureDetector(
-      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Conversa(outro: '${p['membro']}', apelido: '${p['apelido']}'))),
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: '${p['membro']}'))),
       child: Column(children: [
         Expanded(
           child: Stack(children: [

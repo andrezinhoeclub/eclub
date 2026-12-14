@@ -9,6 +9,7 @@ import 'chat.dart';
 import 'comum.dart';
 import 'conta.dart';
 import 'editar.dart';
+import 'social.dart';
 import 'eventos.dart';
 import 'ranking.dart';
 
@@ -50,6 +51,12 @@ class _TelaMenuState extends State<TelaMenu> {
   @override
   Widget build(BuildContext context) {
     final minhas = <_Item>[
+      _Item(Icons.markunread_mailbox_outlined, 'Meus recados', () => _abrir(const TelaRecados())),
+      _Item(Icons.people_outline, 'Meus amigos', () => _abrir(const TelaAmigos())),
+      _Item(Icons.rss_feed, 'Seguidores', () => _abrir(const TelaSeguidores())),
+      _Item(Icons.favorite_border, 'Paqueras e favoritos', () => _abrir(const TelaPaqueras())),
+      _Item(Icons.rate_review_outlined, 'Meus depoimentos', () => _abrir(const TelaDepoimentos())),
+      _Item(Icons.sticky_note_2_outlined, 'Minhas anotações', () => _abrir(const TelaAnotacoes())),
       _Item(Icons.mail_outline, 'Minhas conversas', () => _abrir(Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Mensagens')), body: const Conversas()))),
       _Item(Icons.place_outlined, 'Check-in', () => _abrir(const TelaCheckin())),
       _Item(Icons.photo_camera_outlined, 'Ao Vivo', () => _abrir(const TelaAoVivo())),
