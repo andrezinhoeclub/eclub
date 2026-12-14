@@ -5,7 +5,9 @@ import 'chat.dart';
 import 'checkin.dart';
 import 'comum.dart';
 import 'feed.dart';
+import 'eventos.dart';
 import 'forum.dart';
+import 'ranking.dart';
 import 'grupos.dart';
 import 'radar.dart';
 
@@ -49,6 +51,16 @@ class _CascaState extends State<Casca> {
         backgroundColor: cartao,
         title: const Text('Comunidade Liberal', style: TextStyle(color: ouro, fontStyle: FontStyle.italic)),
         actions: [
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.apps, color: ouro),
+            tooltip: 'Mais',
+            color: cartao,
+            onSelected: (v) {
+              if (v == 'e') Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Eventos')), body: const Eventos())));
+              if (v == 'r') Navigator.push(context, MaterialPageRoute(builder: (_) => const Ranking()));
+            },
+            itemBuilder: (_) => const [PopupMenuItem(value: 'e', child: Text('📅 Eventos')), PopupMenuItem(value: 'r', child: Text('🏆 Ranking'))],
+          ),
           IconButton(icon: const Icon(Icons.place, color: ouro), tooltip: 'Check-in', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaCheckin()))),
           IconButton(icon: const Icon(Icons.mail_outline, color: ouro), tooltip: 'Mensagens', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Mensagens')), body: const Conversas())))),
           IconButton(icon: const Icon(Icons.person_outline, color: ouro), tooltip: 'Meu perfil', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MeuPerfil()))),
