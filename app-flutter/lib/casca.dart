@@ -5,6 +5,7 @@ import 'chat.dart';
 import 'checkin.dart';
 import 'comum.dart';
 import 'feed.dart';
+import 'aovivo.dart';
 import 'eventos.dart';
 import 'forum.dart';
 import 'ranking.dart';
@@ -57,9 +58,10 @@ class _CascaState extends State<Casca> {
             color: cartao,
             onSelected: (v) {
               if (v == 'e') Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Eventos')), body: const Eventos())));
+              if (v == 'a') Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaAoVivo()));
               if (v == 'r') Navigator.push(context, MaterialPageRoute(builder: (_) => const Ranking()));
             },
-            itemBuilder: (_) => const [PopupMenuItem(value: 'e', child: Text('📅 Eventos')), PopupMenuItem(value: 'r', child: Text('🏆 Ranking'))],
+            itemBuilder: (_) => const [PopupMenuItem(value: 'a', child: Text('📸 Ao Vivo')), PopupMenuItem(value: 'e', child: Text('📅 Eventos')), PopupMenuItem(value: 'r', child: Text('🏆 Ranking'))],
           ),
           IconButton(icon: const Icon(Icons.place, color: ouro), tooltip: 'Check-in', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaCheckin()))),
           IconButton(icon: const Icon(Icons.mail_outline, color: ouro), tooltip: 'Mensagens', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Mensagens')), body: const Conversas())))),
