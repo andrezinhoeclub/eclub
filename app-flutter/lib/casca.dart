@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'chat.dart';
 import 'checkin.dart';
 import 'comum.dart';
+import 'conta.dart';
 import 'feed.dart';
 import 'aovivo.dart';
 import 'eventos.dart';
@@ -118,7 +119,13 @@ class _MeuPerfilState extends State<MeuPerfil> {
                 const SizedBox(height: 10),
                 OutlinedButton(onPressed: () => launchUrl(Uri.parse('$_site/meu-perfil.html'), mode: LaunchMode.externalApplication), child: const Text('Editar perfil e foto no site')),
                 const SizedBox(height: 10),
-                OutlinedButton(onPressed: () => launchUrl(Uri.parse('$_site/meu-perfil.html#bloqueados'), mode: LaunchMode.externalApplication), child: const Text('Perfis bloqueados')),
+                OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSeguranca())), child: const Text('Segurança e conta (código, senha, excluir conta)')),
+                const SizedBox(height: 10),
+                OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaBloqueados())), child: const Text('Perfis bloqueados')),
+                const SizedBox(height: 10),
+                OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaConvites())), child: const Text('Convidar pessoas')),
+                const SizedBox(height: 10),
+                OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSuporte())), child: const Text('Suporte')),
                 const SizedBox(height: 10),
                 OutlinedButton(onPressed: () { Navigator.pop(context); sb.auth.signOut(); }, child: const Text('Sair')),
               ]),
