@@ -179,6 +179,13 @@ class _TelaTopicoState extends State<TelaTopico> {
     try { await sb.from('bloqueios').insert({'quem': eu, 'bloqueado': autor}); if (mounted) { aviso(context, 'Perfil bloqueado.'); carregar(); } } catch (_) { if (mounted) aviso(context, 'Não foi possível bloquear.'); }
   }
 
+  Future<void> denunciar(String nome, String texto) async {
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(backgroundColor: cartao, title: const Text('Denunciar'), content: Text('Enviar à administração uma denúncia sobre o conteúdo de $nome neste tópico? Quem escreveu não saberá quem denunciou.', style: const TextStyle(color: suave)), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')), TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Denunciar'))]));
+    if (ok != true) return;
+    final trecho = texto.length > 300 ? texto.substring(0, 300) : texto;
+    try { await sb.rpc('abrir_chamado', params: {'p_assunto': 'Denúncia de perfil ou golpe', 'p_texto': 'Denúncia no Fórum. Tópico #${widget.id}. Perfil: $nome. Trecho: $trecho'}); if (mounted) aviso(context, 'Denúncia enviada. Obrigado por cuidar da comunidade.'); } catch (_) { if (mounted) aviso(context, 'Não foi possível denunciar agora.'); }
+  }
+
   Widget bolha(Map<String, dynamic> r, {bool abertura = false}) {
     final autor = r['autor'] as String?;
     final nome = '${r['apelido'] ?? 'perfil removido'}';
@@ -194,8 +201,8 @@ class _TelaTopicoState extends State<TelaTopico> {
           if (autor != null && autor != eu)
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert, size: 18, color: suave),
-              onSelected: (_) => bloquear(autor, nome),
-              itemBuilder: (_) => const [PopupMenuItem(value: 'b', child: Text('Bloquear este perfil'))],
+              onSelected: (v) => v == 'd' ? denunciar(nome, '${r['texto'] ?? r['conteudo'] ?? ''}') : bloquear(autor, nome),
+              itemBuilder: (_) => const [PopupMenuItem(value: 'd', child: Text('Denunciar à administração')), PopupMenuItem(value: 'b', child: Text('Bloquear este perfil'))],
             ),
         ]),
         const SizedBox(height: 6),
