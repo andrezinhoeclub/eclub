@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'chat.dart';
 import 'comum.dart';
 import 'avaliacao.dart';
+import 'albuns.dart';
 import 'campos.dart';
 import 'conta.dart';
 import 'editar.dart';
@@ -529,6 +530,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
                         _acao('🖼️', 'Trocar capa', trocarCapa),
                         _acao('📷', 'Trocar foto', trocarFoto),
                         _acao('📸', 'Meu fotolog', () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaFotolog())); carregar(); }),
+                        _acao('🔐', 'Álbuns', () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaMeusAlbuns())); carregarNotif(); }),
                         _acao('🔒', 'Segurança', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSeguranca()))),
                         _acao('🚫', 'Bloqueados', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaBloqueados()))),
                         _acao('✉️', 'Convidar', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaConvites()))),
@@ -628,6 +630,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
           ],
         ],
         ..._detalhes(casal),
+        if (!meu) AlbunsDe(dono: widget.id),
         _titulo('Fotolog (${fotos.length} fotos)'),
         Container(
           padding: const EdgeInsets.all(8),

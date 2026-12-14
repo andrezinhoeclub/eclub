@@ -18,7 +18,8 @@ Future<void> carregarNotif() async {
     final r = await sb.rpc('minhas_notificacoes');
     final m = <String, int>{};
     if (r is Map) { r.forEach((k, v) { if (v is num) m['$k'] = v.toInt(); }); }
-    m['menu_total'] = (m['privado'] ?? 0) + (m['depoimentos'] ?? 0) + (m['paqueras'] ?? 0) + (m['admin'] ?? 0);
+    try { final a = await sb.rpc('album_avisos'); if (a is num) m['album_liberado'] = a.toInt(); } catch (_) {}
+    m['menu_total'] = (m['privado'] ?? 0) + (m['album_liberado'] ?? 0) + (m['depoimentos'] ?? 0) + (m['paqueras'] ?? 0) + (m['admin'] ?? 0);
     notif.value = m;
   } catch (_) {}
 }

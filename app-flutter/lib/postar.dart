@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Rect;
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
@@ -30,17 +31,31 @@ Future<Uint8List?> escolherFoto(BuildContext context) async {
 }
 
 /// Envia a foto (já com rostos escondidos) ao armazenamento e registra em 'fotos'. Devolve o caminho.
-Future<String> subirFoto(Uint8List bytes, {required String album, String prefixo = ''}) async {
+Future<String> subirFoto(Uint8List bytes, {required String album, String prefixo = '', int? albumId}) async {
   final eu = sb.auth.currentUser!.id;
   final caminho = '$eu/$prefixo${DateTime.now().millisecondsSinceEpoch}-${math.Random().nextInt(1 << 30).toRadixString(36)}.jpg';
   await sb.storage.from('fotos').uploadBinary(caminho, bytes, fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: false));
   try {
-    await sb.from('fotos').insert({'dono': eu, 'caminho': caminho, 'album': album});
+    final linha = <String, dynamic>{'dono': eu, 'caminho': caminho, 'album': album};
+    if (albumId != null) linha['album_id'] = albumId;
+    final ins = await sb.from('fotos').insert(linha).select('id').single();
+    if (album == 'privado') {
+      try { await sb.rpc('salvar_miniatura', params: {'p_foto': ins['id'], 'p_mini': miniatura24(bytes)}); } catch (_) {}
+    }
   } catch (e) {
     try { await sb.storage.from('fotos').remove([caminho]); } catch (_) {}
     rethrow;
   }
   return caminho;
+}
+
+/// Miniatura 24x24 (usada para mostrar o álbum fechado desfocado, sem enviar a foto original).
+String miniatura24(Uint8List bytes) {
+  final im = img.decodeImage(bytes)!;
+  final m = math.min(im.width, im.height);
+  final q = img.copyCrop(im, x: (im.width - m) ~/ 2, y: (im.height - m) ~/ 2, width: m, height: m);
+  final r = img.copyResize(q, width: 24, height: 24);
+  return 'data:image/jpeg;base64,${base64Encode(img.encodeJpg(r, quality: 50))}';
 }
 
 Future<void> apagarFotosEnviadas(List<String> caminhos) async {

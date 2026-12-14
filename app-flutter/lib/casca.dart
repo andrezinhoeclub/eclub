@@ -31,21 +31,48 @@ class Casca extends StatefulWidget {
 class _CascaState extends State<Casca> with WidgetsBindingObserver {
   int aba = 0;
   Timer? _t;
+  bool _mostrando = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     SharedPreferences.getInstance().then((p) { escalaTexto.value = p.getBool('letras_grandes') == true ? 1.2 : 1.0; discreta.value = p.getBool('discreta') ?? true; });
+    notif.addListener(_checarAlbum);
     carregarNotif();
     _t = Timer.periodic(const Duration(seconds: 45), (_) => carregarNotif());
   }
 
   @override
-  void dispose() { _t?.cancel(); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
+  void dispose() { notif.removeListener(_checarAlbum); _t?.cancel(); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState e) { if (e == AppLifecycleState.resumed) carregarNotif(); }
+
+  Future<void> _checarAlbum() async {
+    if (_mostrando || (notif.value['album_liberado'] ?? 0) <= 0 || !mounted) return;
+    _mostrando = true;
+    try {
+      final l = ((await sb.rpc('album_avisos_lista')) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (l.isNotEmpty && mounted) {
+        final ver = await showDialog<Map<String, dynamic>>(
+          context: context,
+          builder: (c) => AlertDialog(
+            backgroundColor: cartao,
+            title: const Text('🔓 Álbum liberado'),
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final a in l) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: InkWell(onTap: () => Navigator.pop(c, a), child: Text('${a['apelido']} liberou o álbum "${a['album']}" para você. Toque para ver.', style: const TextStyle(color: ouro)))),
+            ]),
+            actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Ok'))],
+          ),
+        );
+        await sb.rpc('album_avisos_lidos');
+        carregarNotif();
+        if (ver != null && mounted) _ir(PerfilMembro(id: '${ver['dono']}'));
+      }
+    } catch (_) {}
+    _mostrando = false;
+  }
 
   void _ir(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w)).then((_) => carregarNotif());
 

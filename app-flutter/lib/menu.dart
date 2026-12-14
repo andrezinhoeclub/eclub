@@ -16,6 +16,7 @@ import 'barras.dart';
 import 'busca.dart';
 import 'inicio.dart';
 import 'lugares.dart';
+import 'albuns.dart';
 import 'ranking.dart';
 
 class _Item {
@@ -69,7 +70,7 @@ class _TelaMenuState extends State<TelaMenu> {
       _Item(Icons.people_outline, 'Meus Amigos', () => _abrir(const TelaAmigos()), chave: 'amigos'),
       _Item(Icons.photo_camera_outlined, 'Meu Fotolog', () => _abrir(const TelaFotolog())),
       _Item(Icons.add_a_photo_outlined, 'Atualizar Fotolog (postar foto)', () { Navigator.pop(context); pedidoCompor.value = 2; }),
-      _Item(Icons.account_box_outlined, 'Fotos de Rosto', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/meu-perfil.html'), mode: LaunchMode.externalApplication), chave: 'privado'),
+      _Item(Icons.lock_outline, 'Álbuns Privados', () => _abrir(const TelaMeusAlbuns()), chave: 'privado'),
       _Item(Icons.event_outlined, 'Minha Agenda', () => _abrir(Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Eventos')), body: const Eventos()))),
       _Item(Icons.rate_review_outlined, 'Meus Depoimentos', () => _abrir(const TelaDepoimentos()), chave: 'depoimentos'),
       _Item(Icons.favorite_border, 'Minhas Paqueras', () => _abrir(const TelaPaqueras()), chave: 'paqueras'),
