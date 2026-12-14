@@ -33,7 +33,7 @@ Future<Uint8List?> escolherFoto(BuildContext context) async {
 Future<String> subirFoto(Uint8List bytes, {required String album, String prefixo = ''}) async {
   final eu = sb.auth.currentUser!.id;
   final caminho = '$eu/$prefixo${DateTime.now().millisecondsSinceEpoch}-${math.Random().nextInt(1 << 30).toRadixString(36)}.jpg';
-  await sb.storage.from('fotos').upload(caminho, bytes, fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: false));
+  await sb.storage.from('fotos').uploadBinary(caminho, bytes, fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: false));
   try {
     await sb.from('fotos').insert({'dono': eu, 'caminho': caminho, 'album': album});
   } catch (e) {
