@@ -182,11 +182,31 @@ class _TelaFotologState extends State<TelaFotolog> {
                     itemCount: fotos.length,
                     itemBuilder: (c, i) {
                       final f = fotos[i];
-                      return Stack(fit: StackFit.expand, children: [
+                      return GestureDetector(onTap: widget.id == null ? () => opcoes(f) : null, child: Stack(fit: StackFit.expand, children: [
                         ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoProtegida(caminho: '${f['caminho']}')),
                         if ((f['curtidas'] ?? 0) != 0) Positioned(left: 4, bottom: 4, child: Container(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2), decoration: BoxDecoration(color: const Color(0xAA000000), borderRadius: BorderRadius.circular(8)), child: Text('❤️ ${f['curtidas']}', style: const TextStyle(fontSize: 11)))),
-                      ]);
+                      ]));
                     },
                   ),
       );
+
+  Future<void> opcoes(Map<String, dynamic> f) async {
+    final op = await showModalBottomSheet<String>(
+      context: context, backgroundColor: cartao,
+      builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.account_circle_outlined), title: const Text('Usar como foto do perfil'), onTap: () => Navigator.pop(c, 'perfil')),
+        ListTile(leading: const Icon(Icons.delete_outline, color: erro), title: const Text('Apagar foto', style: TextStyle(color: erro)), onTap: () => Navigator.pop(c, 'apagar')),
+      ])),
+    );
+    final eu = sb.auth.currentUser!.id;
+    try {
+      if (op == 'perfil') { await sb.from('perfis').update({'foto_perfil': f['caminho']}).eq('id', eu); if (mounted) aviso(context, 'Foto do perfil atualizada ✓'); }
+      if (op == 'apagar') {
+        await sb.from('fotos').delete().eq('caminho', f['caminho']);
+        try { await sb.storage.from('fotos').remove(['${f['caminho']}']); } catch (_) {}
+        if (mounted) aviso(context, 'Foto apagada.');
+        carregar();
+      }
+    } catch (_) { if (mounted) aviso(context, 'Não foi possível.'); }
+  }
 }

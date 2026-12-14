@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'chat.dart';
 import 'comum.dart';
 import 'avaliacao.dart';
+import 'conta.dart';
+import 'editar.dart';
+import 'postar.dart';
 
 Future<List<Map<String, dynamic>>> _lista(String nome, [Map<String, dynamic>? p]) async {
   final r = await sb.rpc(nome, params: p);
@@ -279,6 +282,8 @@ class _PerfilMembroState extends State<PerfilMembro> {
   Map<String, dynamic> r = {}, n = {};
   List<String> medalhas = [];
   List<Map<String, dynamic>> fotos = [];
+  List<Map<String, dynamic>> visitas = [];
+  bool soQuemSigo = false;
   String? capaUrl;
   bool carregando = true;
   final eu = sb.auth.currentUser!.id;
@@ -296,6 +301,10 @@ class _PerfilMembroState extends State<PerfilMembro> {
     try { final l = await _lista('numeros_perfil', {'p_id': widget.id}); n = l.isNotEmpty ? l.first : {}; } catch (_) {}
     if (p != null) medalhas = await medalhasDe(widget.id, p!);
     try { fotos = await _lista('fotolog_de', {'p_id': widget.id}); } catch (_) {}
+    if (widget.id == eu) {
+      try { final q = await sb.from('perfis').select('msg_so_quem_sigo').eq('id', eu).maybeSingle(); soQuemSigo = q?['msg_so_quem_sigo'] == true; } catch (_) {}
+      try { visitas = await _lista('minhas_visitas', {'p_limite': 20}); } catch (_) {}
+    }
     if (p != null && p!['capa'] != null) { try { capaUrl = (await linksFotos([p!['capa'] as String?]))[p!['capa']]; } catch (_) {} }
     if (mounted) setState(() => carregando = false);
   }
@@ -328,6 +337,38 @@ class _PerfilMembroState extends State<PerfilMembro> {
 
   Future<void> denunciar() async {
     try { await sb.rpc('abrir_chamado', params: {'p_assunto': 'Denúncia de perfil ou golpe', 'p_texto': 'Denúncia do perfil ${p?['apelido']} (id ${widget.id}).'}); if (mounted) aviso(context, 'Denúncia enviada. Obrigado.'); } catch (_) { if (mounted) aviso(context, 'Não foi possível denunciar.'); }
+  }
+
+  Future<void> trocarCapa() async {
+    final b = await escolherFoto(context);
+    if (b == null || !mounted) return;
+    try {
+      final caminho = await subirFoto(b, album: 'capa', prefixo: 'capa-');
+      final velha = await sb.rpc('definir_capa', params: {'p_caminho': caminho});
+      if (velha is String && velha.isNotEmpty) { try { await sb.storage.from('fotos').remove([velha]); } catch (_) {} }
+      if (mounted) aviso(context, 'Capa atualizada ✓');
+    } catch (_) { if (mounted) aviso(context, 'Não foi possível trocar a capa.'); }
+    carregar();
+  }
+
+  Future<void> trocarFoto() async {
+    final b = await escolherFoto(context);
+    if (b == null || !mounted) return;
+    try {
+      final caminho = await subirFoto(b, album: 'publico');
+      await sb.from('perfis').update({'foto_perfil': caminho}).eq('id', eu);
+      if (mounted) aviso(context, 'Foto do perfil atualizada ✓');
+    } catch (_) { if (mounted) aviso(context, 'Não foi possível trocar a foto.'); }
+    carregar();
+  }
+
+  String _quando(String? iso) {
+    final d = DateTime.tryParse(iso ?? '')?.toLocal();
+    if (d == null) return '';
+    final h = '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}h';
+    final hoje = DateTime.now();
+    if (d.year == hoje.year && d.month == hoje.month && d.day == hoje.day) return 'Visitou hoje às $h';
+    return 'Visitou em ${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}, às $h';
   }
 
   String _sexos(Map<String, dynamic> p) {
@@ -446,6 +487,22 @@ class _PerfilMembroState extends State<PerfilMembro> {
                   ]),
                   if (medalhas.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [for (final m in medalhas) _badge(m, ouro)])),
                   if (tipoT.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Vocês são: $tipoT${r['intimo'] == true ? ' · 🔥 Íntimo' : ''}', style: const TextStyle(color: ouro))),
+                  if (meu) ...[
+                    const SizedBox(height: 12),
+                    GridView.count(
+                      crossAxisCount: 4, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 1.05,
+                      children: [
+                        _acao('✏️', 'Editar perfil', () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditarPerfil())); carregar(); }),
+                        _acao('🖼️', 'Trocar capa', trocarCapa),
+                        _acao('📷', 'Trocar foto', trocarFoto),
+                        _acao('📸', 'Meu fotolog', () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaFotolog())); carregar(); }),
+                        _acao('🔒', 'Segurança', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSeguranca()))),
+                        _acao('🚫', 'Bloqueados', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaBloqueados()))),
+                        _acao('✉️', 'Convidar', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaConvites()))),
+                        _acao('🛟', 'Suporte', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSuporte()))),
+                      ],
+                    ),
+                  ],
                   if (!meu) ...[
                     const SizedBox(height: 12),
                     GridView.count(
@@ -503,6 +560,40 @@ class _PerfilMembroState extends State<PerfilMembro> {
           const SizedBox(height: 8),
           Container(width: double.infinity, padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)), child: Text('Procura: ${(p!['procura'] as List).join(', ')}', style: const TextStyle(color: suave))),
         ],
+        if (meu) ...[
+          _titulo('Quem pode me mandar mensagem'),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
+            child: Wrap(spacing: 8, children: [
+              for (final o in [[false, 'Qualquer membro'], [true, 'Só quem eu sigo']])
+                ChoiceChip(
+                  label: Text('${o[1]}'), selected: soQuemSigo == o[0], selectedColor: const Color(0x33D6B26E),
+                  onSelected: (_) async {
+                    final v = o[0] as bool;
+                    try { await sb.from('perfis').update({'msg_so_quem_sigo': v}).eq('id', eu); setState(() => soQuemSigo = v); if (mounted) aviso(context, 'Salvo ✓'); } catch (_) { if (mounted) aviso(context, 'Não foi possível salvar.'); }
+                  },
+                ),
+            ]),
+          ),
+          if (visitas.isNotEmpty) ...[
+            _titulo('Últimas visitas ao meu perfil (só você vê)'),
+            Container(
+              decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
+              child: Column(children: [
+                for (final v in visitas)
+                  ListTile(
+                    dense: true,
+                    leading: Avatar(caminho: v['foto_perfil'] as String?, apelido: '${v['apelido'] ?? ''}', tam: 36),
+                    title: Text('${v['apelido'] ?? ''}${v['uf'] != null ? ' . ${v['uf']}' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text(_quando(v['visto_em'] as String?), style: const TextStyle(color: suave, fontSize: 12)),
+                    onTap: () { if (v['membro'] != null) Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: '${v['membro']}'))); },
+                  ),
+              ]),
+            ),
+          ],
+        ],
         _titulo('Fotolog (${fotos.length} fotos)'),
         Container(
           padding: const EdgeInsets.all(8),
@@ -517,6 +608,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
                   itemBuilder: (c, i) => GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaFotolog(id: widget.id))), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoProtegida(caminho: '${fotos[i]['caminho']}'))),
                 ),
         ),
+        if (meu) Padding(padding: const EdgeInsets.only(top: 16), child: OutlinedButton(onPressed: () { Navigator.of(context).popUntil((r) => r.isFirst); sb.auth.signOut(); }, child: const Text('Sair'))),
         if (fotos.length > 9) TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaFotolog(id: widget.id))), child: const Text('Ver todas as fotos', style: TextStyle(color: ouro))),
       ]),
     );

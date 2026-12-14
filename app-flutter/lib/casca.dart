@@ -36,7 +36,7 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    SharedPreferences.getInstance().then((p) { escalaTexto.value = p.getBool('letras_grandes') == true ? 1.2 : 1.0; });
+    SharedPreferences.getInstance().then((p) { escalaTexto.value = p.getBool('letras_grandes') == true ? 1.2 : 1.0; discreta.value = p.getBool('discreta') ?? true; });
     carregarNotif();
     _t = Timer.periodic(const Duration(seconds: 45), (_) => carregarNotif());
   }
@@ -98,49 +98,8 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
   }
 }
 
-class MeuPerfil extends StatefulWidget {
+class MeuPerfil extends StatelessWidget {
   const MeuPerfil({super.key});
   @override
-  State<MeuPerfil> createState() => _MeuPerfilState();
-}
-
-class _MeuPerfilState extends State<MeuPerfil> {
-  Map<String, dynamic>? p;
-
-  @override
-  void initState() {
-    super.initState();
-    sb.from('perfis').select('id, apelido, cidade, uf, bio, foto_perfil').eq('id', sb.auth.currentUser!.id).maybeSingle().then((r) { if (mounted) setState(() => p = r); });
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(backgroundColor: cartao, title: const Text('Meu perfil')),
-        body: p == null
-            ? const Center(child: CircularProgressIndicator(color: ouro))
-            : ListView(padding: const EdgeInsets.all(20), children: [
-                Center(child: Avatar(caminho: p!['foto_perfil'] as String?, apelido: '${p!['apelido'] ?? ''}', tam: 96)),
-                const SizedBox(height: 12),
-                Center(child: Text('${p!['apelido'] ?? ''}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700))),
-                Center(child: Text([p!['cidade'], p!['uf']].where((e) => e != null && '$e'.isNotEmpty).join(' - '), style: const TextStyle(color: suave))),
-                const SizedBox(height: 16),
-                if ((p!['bio'] ?? '').toString().isNotEmpty) Text('${p!['bio']}'),
-                const SizedBox(height: 20),
-                const Text('Foto de perfil: sem nudez e sem menores de idade. Perfis que descumprirem as regras são removidos.', textAlign: TextAlign.center, style: TextStyle(color: suave, fontSize: 12)),
-                const SizedBox(height: 10),
-                OutlinedButton(onPressed: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditarPerfil())); }, child: const Text('Editar perfil')),
-                const SizedBox(height: 10),
-                OutlinedButton(onPressed: () => launchUrl(Uri.parse('$_site/meu-perfil.html'), mode: LaunchMode.externalApplication), child: const Text('Trocar foto no site')),
-                const SizedBox(height: 10),
-                OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSeguranca())), child: const Text('Segurança e conta (código, senha, excluir conta)')),
-                const SizedBox(height: 10),
-                OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaBloqueados())), child: const Text('Perfis bloqueados')),
-                const SizedBox(height: 10),
-                OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaConvites())), child: const Text('Convidar pessoas')),
-                const SizedBox(height: 10),
-                OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSuporte())), child: const Text('Suporte')),
-                const SizedBox(height: 10),
-                OutlinedButton(onPressed: () { Navigator.pop(context); sb.auth.signOut(); }, child: const Text('Sair')),
-              ]),
-      );
+  Widget build(BuildContext context) => PerfilMembro(id: sb.auth.currentUser!.id);
 }

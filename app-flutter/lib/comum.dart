@@ -8,6 +8,9 @@ const cartao2 = Color(0xFF1E1A14), linha = Color(0xFF2B251C), suave = Color(0xFF
 const texto = Color(0xFFF3ECE0), erro = Color(0xFFE5484D);
 final ValueNotifier<double> escalaTexto = ValueNotifier<double>(1.0);
 
+/// Navegação Discreta: ligada = fotos desfocadas até 2 toques (padrão da loja); desligada exige confirmação de 18 anos.
+final ValueNotifier<bool> discreta = ValueNotifier<bool>(true);
+
 /// Contadores das bolinhas vermelhas (rpc minhas_notificacoes), iguais ao site.
 final ValueNotifier<Map<String, int>> notif = ValueNotifier<Map<String, int>>({});
 Future<void> carregarNotif() async {
@@ -60,9 +63,11 @@ class _FotoProtegidaState extends State<FotoProtegida> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(valueListenable: discreta, builder: (_, __, ___) => _corpo(context));
+
+  Widget _corpo(BuildContext context) {
     if (url == null) return Container(height: widget.altura, color: cartao2);
-    final revelada = widget.nitida || toques >= 2;
+    final revelada = widget.nitida || toques >= 2 || !discreta.value;
     final img = Image.network(url!, fit: widget.fit, height: widget.altura, width: double.infinity,
         errorBuilder: (_, __, ___) => Container(height: widget.altura, color: cartao2));
     if (revelada) return img;

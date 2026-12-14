@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'chat.dart';
 import 'comum.dart';
+import 'lugares.dart' show avaliarLugar, estrelas;
 import 'social.dart';
 
 String _km(num n) => '${n.toStringAsFixed(1).replaceAll('.', ',')} km';
@@ -207,6 +208,7 @@ class TelaLugar extends StatefulWidget {
 class _TelaLugarState extends State<TelaLugar> {
   Map<String, dynamic>? l;
   List<Map<String, dynamic>> quem = [];
+  List<Map<String, dynamic>> avals = [];
   bool carregando = true, fazendo = false;
 
   @override
@@ -216,6 +218,7 @@ class _TelaLugarState extends State<TelaLugar> {
     try {
       final r = await sb.rpc('lugar_detalhe', params: {'p_lugar': widget.id});
       l = (r is List && r.isNotEmpty) ? Map<String, dynamic>.from(r.first as Map) : null;
+      try { avals = ((await sb.rpc('avaliacoes_do_lugar', params: {'p_lugar': widget.id, 'p_antes': null})) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList(); } catch (_) {}
       final q = await sb.rpc('quem_esteve_no_lugar', params: {'p_lugar': widget.id});
       quem = (q as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
       final fotos = await linksFotos(quem.map((e) => e['foto_perfil'] as String?));
@@ -238,7 +241,6 @@ class _TelaLugarState extends State<TelaLugar> {
     if (mounted) setState(() => fazendo = false);
   }
 
-  String estrelas(num? m) { final n = (m ?? 0).round().clamp(0, 5); return '★' * n + '☆' * (5 - n); }
 
   @override
   Widget build(BuildContext context) {
@@ -266,6 +268,13 @@ class _TelaLugarState extends State<TelaLugar> {
                   ]),
                   const SizedBox(height: 6),
                   FilledButton(onPressed: fazendo ? null : checkin, child: Text(fazendo ? 'Verificando…' : 'Fazer check-in aqui')),
+                  const SizedBox(height: 8),
+                  OutlinedButton(onPressed: () async { if (await avaliarLugar(context, widget.id, d)) carregar(); }, child: Text(d['minha_nota'] != null ? '⭐ Editar minha avaliação' : '⭐ Avaliar este lugar')),
+                  if (avals.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    const Text('Avaliações', style: TextStyle(color: ouro, fontWeight: FontWeight.w700)),
+                    for (final a in avals) ListTile(contentPadding: EdgeInsets.zero, leading: Avatar(caminho: a['foto_perfil'] as String?, apelido: '${a['apelido'] ?? ''}'), title: Text('${a['apelido'] ?? ''}  ${estrelas(a['nota'] as num?)}'), subtitle: Text('${(a['texto'] ?? '').toString()}', style: const TextStyle(color: suave, fontSize: 13))),
+                  ],
                   const SizedBox(height: 16),
                   Text(quem.isEmpty ? 'Ninguém da comunidade marcou presença aqui ainda' : '${quem.length} ${quem.length == 1 ? 'perfil já esteve' : 'perfis já estiveram'} aqui', style: const TextStyle(color: ouro)),
                   for (final p in quem)

@@ -15,6 +15,7 @@ import 'eventos.dart';
 import 'barras.dart';
 import 'busca.dart';
 import 'inicio.dart';
+import 'lugares.dart';
 import 'ranking.dart';
 
 class _Item {
@@ -86,6 +87,7 @@ class _TelaMenuState extends State<TelaMenu> {
       _Item(Icons.groups_outlined, 'Círculos', () => _aba(4), chave: 'grupos'),
       _Item(Icons.event_outlined, 'Eventos', () => _abrir(Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Eventos')), body: const Eventos())), chave: 'eventos'),
       _Item(Icons.pin_drop_outlined, 'Fazer Check-in', () => _abrir(const TelaCheckin())),
+      _Item(Icons.star_half, 'Lugares para Avaliar', () => _abrir(const TelaLugares())),
       _Item(Icons.emoji_events_outlined, 'Ranking TOP CL', () => _abrir(const Ranking())),
       _Item(Icons.search, 'Buscar Membros', () => _abrir(const TelaBusca())),
     ];
@@ -132,6 +134,33 @@ class _TelaMenuState extends State<TelaMenu> {
           Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 0), child: TextField(onChanged: (v) => setState(() => busca = v), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar ferramenta…'))),
           if (busca.isEmpty) ...[
             _cab('Configurações'),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: linha))),
+              child: Row(children: [
+                const Icon(Icons.visibility_off_outlined, color: ouro, size: 22),
+                const SizedBox(width: 14),
+                const Expanded(child: Text('Navegação Discreta', style: TextStyle(fontSize: 15))),
+                ValueListenableBuilder<bool>(
+                  valueListenable: discreta,
+                  builder: (_, d, __) => SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: const [ButtonSegment(value: false, label: Text('Desligada')), ButtonSegment(value: true, label: Text('Ligada'))],
+                    selected: {d},
+                    onSelectionChanged: (s) async {
+                      final v = s.first;
+                      if (!v) {
+                        final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(backgroundColor: cartao, title: const Text('Mostrar as fotos sem desfoque?'), content: const Text('Algumas fotos podem ter conteúdo adulto. Confirme que você tem 18 anos ou mais.', style: TextStyle(color: suave)), actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')), TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Tenho 18 anos ou mais'))]));
+                        if (ok != true) return;
+                      }
+                      discreta.value = v;
+                      final sp = await SharedPreferences.getInstance();
+                      await sp.setBool('discreta', v);
+                    },
+                  ),
+                ),
+              ]),
+            ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: linha))),
