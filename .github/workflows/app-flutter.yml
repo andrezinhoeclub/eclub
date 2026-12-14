@@ -27,6 +27,8 @@ jobs:
           sed -i 's#android:label="[^"]*"#android:label="Comunidade Liberal"#' $M
           K=$(find android/app/src/main -name MainActivity.kt)
           sed -i 's/FlutterActivity/FlutterFragmentActivity/g' $K
+          # bloqueia print e gravação de tela (regra da comunidade)
+          printf 'package br.curitiba.eclub.comunidade\n\nimport android.os.Bundle\nimport android.view.WindowManager\nimport io.flutter.embedding.android.FlutterFragmentActivity\n\nclass MainActivity : FlutterFragmentActivity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)\n        super.onCreate(savedInstanceState)\n    }\n}\n' > $K
           # mesmo identificador do app da loja
           sed -i 's#applicationId = "[^"]*"#applicationId = "br.curitiba.eclub.comunidade"#; s#applicationId "[^"]*"#applicationId "br.curitiba.eclub.comunidade"#' android/app/build.gradle*
           sed -i 's#minSdk = flutter.minSdkVersion#minSdk = 24#; s#minSdkVersion flutter.minSdkVersion#minSdkVersion 24#' android/app/build.gradle*
