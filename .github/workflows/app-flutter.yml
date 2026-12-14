@@ -45,6 +45,16 @@ jobs:
           if [ -z "$APK_KEYSTORE" ] || [ -z "$APK_SENHA" ]; then echo "::error::Faltam os segredos APK_KEYSTORE e APK_SENHA"; exit 1; fi
           echo "$APK_KEYSTORE" | base64 -d > "$RUNNER_TEMP/chave.jks"
       - run: flutter pub get
+      - name: Desligar a análise lint de plugins (trava no image_picker)
+        run: |
+          for f in android/build.gradle android/build.gradle.kts; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              *.kts) printf '\nsubprojects {\n    afterEvaluate {\n        tasks.matching { it.name.startsWith("lintVital") || it.name.startsWith("lintAnalyze") }.configureEach { enabled = false }\n    }\n}\n' >> "$f" ;;
+              *) printf '\nsubprojects {\n    afterEvaluate {\n        tasks.matching { it.name.startsWith("lintVital") || it.name.startsWith("lintAnalyze") }.configureEach { enabled = false }\n    }\n}\n' >> "$f" ;;
+            esac
+            tail -8 "$f"
+          done
       - name: Montar o AAB (número de versão maior que o app atual)
         run: flutter build appbundle --release --build-name 3.0.${{ github.run_number }} --build-number $((1000 + ${{ github.run_number }}))
       - name: Assinar com a chave do app
