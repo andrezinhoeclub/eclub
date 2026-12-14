@@ -179,6 +179,10 @@ class _Pessoa extends StatelessWidget {
     final dist = p['distancia_km'];
     return GestureDetector(
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Conversa(outro: '${p['membro']}', apelido: '${p['apelido']}'))),
+      child: Column(children: [
+        Expanded(
+          child: Stack(children: [
+            Positioned.fill(child: ClipRRect(borderRadius: BorderRadius.circular(12), child: url != null ? Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: cartao2)) : Container(color: cartao2, alignment: Alignment.center, child: Text(_icone(p['tipo'] as String?), style: const TextStyle(fontSize: 32))))),
             if (p['a_fim'] != null) Positioned(top: 4, right: 4, child: Text(_afim['${p['a_fim']}'] ?? '🔥', style: const TextStyle(fontSize: 16))),
             if (p['viagem'] == true) const Positioned(top: 4, left: 4, child: Text('✈️', style: TextStyle(fontSize: 16))),
           ]),
