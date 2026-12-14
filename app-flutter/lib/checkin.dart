@@ -9,6 +9,18 @@ import 'comum.dart';
 
 const _overpass = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 
+Future<T> _primeiro<T>(List<Future<T> Function()> fs) {
+  final c = Completer<T>();
+  var falhas = 0;
+  for (final f in fs) {
+    f().then((v) { if (!c.isCompleted) c.complete(v); }).catchError((Object e) {
+      falhas++;
+      if (falhas == fs.length && !c.isCompleted) c.completeError(e);
+    });
+  }
+  return c.future;
+}
+
 double distM(double a1, double o1, double a2, double o2) {
   const r = 6371000.0;
   double rad(double g) => g * m.pi / 180;
@@ -43,7 +55,7 @@ class _TelaCheckinState extends State<TelaCheckin> {
   bool modoBusca = false;
   String falhas = '';
   int raio = 300;
-  String erroMapa = '';
+  String erroMapa = '', erroCom = '';
   int nCom = 0, nMapa = 0;
   static String _rotulo(String t) => const {'bar': 'Bar', 'pub': 'Bar', 'nightclub': 'Balada', 'restaurant': 'Restaurante', 'cafe': 'Café', 'fast_food': 'Lanchonete', 'hotel': 'Hotel', 'motel': 'Motel', 'pharmacy': 'Farmácia', 'bank': 'Banco', 'fuel': 'Posto', 'supermarket': 'Mercado', 'convenience': 'Conveniência', 'clothes': 'Loja de roupas', 'hairdresser': 'Salão', 'gym': 'Academia', 'fitness_centre': 'Academia', 'park': 'Parque', 'school': 'Escola', 'hospital': 'Hospital', 'clinic': 'Clínica', 'theatre': 'Teatro', 'cinema': 'Cinema', 'casino': 'Cassino', 'stripclub': 'Casa noturna', 'swingerclub': 'Casa liberal', 'love_hotel': 'Motel', 'events_venue': 'Eventos'}[t] ?? t;
 
@@ -98,10 +110,10 @@ class _TelaCheckinState extends State<TelaCheckin> {
       }
     }
     // Comunidade e mapa em paralelo; cada um aparece assim que chega
-    falhas = ''; erroMapa = ''; nCom = 0; nMapa = 0;
+    falhas = ''; erroMapa = ''; erroCom = ''; nCom = 0; nMapa = 0;
     final f1 = _nossos(p).then((l) { nCom = l.length; juntar(l); _mostrar(novos, p); });
     final f2 = _mapa(p).then((l) { nMapa = l.length; juntar(l); _mostrar(novos, p); });
-    await Future.wait([f1.catchError((e) { falhas += 'comunidade '; }), f2.catchError((e) { falhas += 'mapa '; })]);
+    await Future.wait([f1.catchError((e) { if (!falhas.contains('comunidade')) falhas += 'comunidade '; }), f2.catchError((e) { if (!falhas.contains('mapa')) falhas += 'mapa '; })]);
     if (mounted) setState(() => carregando = false);
   }
 
@@ -122,17 +134,30 @@ class _TelaCheckinState extends State<TelaCheckin> {
     dynamic r;
     try {
       r = await sb.rpc('lugares_lista', params: {'p_lat': p.latitude, 'p_lng': p.longitude, 'p_modo': 'perto', 'p_km': 30, 'p_limite': 30});
-    } catch (_) {
-      r = await sb.rpc('lugares_perto', params: {'p_lat': p.latitude, 'p_lng': p.longitude, 'p_km': 3});
+    } catch (e1) {
+      try {
+        r = await sb.rpc('lugares_perto', params: {'p_lat': p.latitude, 'p_lng': p.longitude, 'p_km': 3});
+      } catch (e2) {
+        erroCom = '${e1.toString().split('\n').first} / ${e2.toString().split('\n').first}';
+        rethrow;
+      }
     }
-    return (r as List).cast<Map<String, dynamic>>().map(_deRegistro).toList();
+    final out = <Lugar>[];
+    for (final d in (r as List)) {
+      try { out.add(_deRegistro(Map<String, dynamic>.from(d as Map))); } catch (_) {}
+    }
+    return out;
   }
 
-  Lugar _deRegistro(Map<String, dynamic> d) => Lugar(
-        id: '${d['id']}', nome: '${d['nome']}', tipo: '${d['tipo'] ?? ''}', endereco: '${d['endereco'] ?? ''}', cidade: '${d['cidade'] ?? ''}', uf: '${d['uf'] ?? ''}',
-        lat: (d['lat'] as num).toDouble(), lng: (d['lng'] as num).toDouble(), raio: (d['raio_m'] as num?) ?? 150,
-        jaFez: d['meu_ultimo'] != null && DateTime.now().difference(DateTime.parse('${d['meu_ultimo']}')).inHours < 6,
-      );
+  Lugar _deRegistro(Map<String, dynamic> d) {
+    final lat = num.tryParse('${d['lat'] ?? d['latitude']}'), lng = num.tryParse('${d['lng'] ?? d['longitude'] ?? d['lon']}');
+    if (lat == null || lng == null) throw Exception('sem coordenadas');
+    return Lugar(
+      id: '${d['id']}', nome: '${d['nome']}', tipo: '${d['tipo'] ?? ''}', endereco: '${d['endereco'] ?? ''}', cidade: '${d['cidade'] ?? ''}', uf: '${d['uf'] ?? ''}',
+      lat: lat.toDouble(), lng: lng.toDouble(), raio: num.tryParse('${d['raio_m'] ?? 150}') ?? 150,
+      jaFez: d['meu_ultimo'] != null && DateTime.now().difference(DateTime.parse('${d['meu_ultimo']}')).inHours < 6,
+    );
+  }
 
   Future<List<Lugar>> _mapa(Position p) async {
     const ruido = '^(parking|parking_space|parking_entrance|bicycle_parking|bench|toilets|waste_basket|recycling|post_box|vending_machine|bicycle_rental|charging_station|shelter|drinking_water|fountain)\$';
@@ -157,7 +182,7 @@ class _TelaCheckinState extends State<TelaCheckin> {
     }
     final erros = <String>[];
     try {
-      return await Future.any(_overpass.map((u) => um(u).catchError((Object e) { erros.add('${Uri.parse(u).host}: ${e.toString().split('\n').first}'); throw e; })));
+      return await _primeiro<List<Lugar>>(_overpass.map<Future<List<Lugar>> Function()>((u) => () => um(u).catchError((Object e) { erros.add('${Uri.parse(u).host}: ${e.toString().split('\n').first}'); throw e; })).toList());
     } catch (_) {
       erroMapa = erros.take(2).join(' | ');
       rethrow;
@@ -234,7 +259,7 @@ class _TelaCheckinState extends State<TelaCheckin> {
           Expanded(
             child: lista.isEmpty && !carregando
                 ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text(modoBusca ? 'Nenhum lugar com esse nome.' : 'Nenhum lugar encontrado perto de você.${falhas.isNotEmpty ? '\n(Não consegui consultar: ${falhas.trim()}${erroMapa.isNotEmpty ? ' — $erroMapa' : ''})' : ''}', textAlign: TextAlign.center, style: const TextStyle(color: suave)),
+                    Text(modoBusca ? 'Nenhum lugar com esse nome.' : 'Nenhum lugar encontrado perto de você.${falhas.isNotEmpty ? '\n(Não consegui consultar: ${falhas.trim()}${erroCom.isNotEmpty ? '\n$erroCom' : ''}${erroMapa.isNotEmpty ? '\n$erroMapa' : ''})' : ''}', textAlign: TextAlign.center, style: const TextStyle(color: suave)),
                     const SizedBox(height: 14),
                     OutlinedButton.icon(onPressed: pos == null ? null : cadastrar, icon: const Icon(Icons.add_location_alt_outlined, color: ouro), label: const Text('Cadastrar o lugar onde estou')),
                   ])))
