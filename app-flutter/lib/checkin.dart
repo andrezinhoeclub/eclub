@@ -1,4 +1,4 @@
-// Check-in: GPS nativo, lugares da Comunidade + lugares do mapa (OpenStreetMap) em ~700 m, busca por nome.
+// Check-in: GPS nativo, todos os lugares perto (OpenStreetMap, 300 m ou 700 m) + lugares da Comunidade, busca por nome.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as m;
@@ -42,6 +42,8 @@ class _TelaCheckinState extends State<TelaCheckin> {
   Timer? _deb;
   bool modoBusca = false;
   String falhas = '';
+  int raio = 300;
+  static String _rotulo(String t) => const {'bar': 'Bar', 'pub': 'Bar', 'nightclub': 'Balada', 'restaurant': 'Restaurante', 'cafe': 'Café', 'fast_food': 'Lanchonete', 'hotel': 'Hotel', 'motel': 'Motel', 'pharmacy': 'Farmácia', 'bank': 'Banco', 'fuel': 'Posto', 'supermarket': 'Mercado', 'convenience': 'Conveniência', 'clothes': 'Loja de roupas', 'hairdresser': 'Salão', 'gym': 'Academia', 'fitness_centre': 'Academia', 'park': 'Parque', 'school': 'Escola', 'hospital': 'Hospital', 'clinic': 'Clínica', 'theatre': 'Teatro', 'cinema': 'Cinema', 'casino': 'Cassino', 'stripclub': 'Casa noturna', 'swingerclub': 'Casa liberal', 'love_hotel': 'Motel', 'events_venue': 'Eventos'}[t] ?? t;
 
   @override
   void initState() { super.initState(); iniciar(); }
@@ -131,19 +133,24 @@ class _TelaCheckinState extends State<TelaCheckin> {
       );
 
   Future<List<Lugar>> _mapa(Position p) async {
-    final q = '[out:json][timeout:6];('
-        'nwr(around:700,${p.latitude},${p.longitude})["amenity"~"^(nightclub|bar|pub|stripclub|swingerclub|love_hotel|biergarten|events_venue|restaurant|cafe|casino|theatre)\$"]["name"];'
-        'nwr(around:700,${p.latitude},${p.longitude})["tourism"~"^(motel|hotel|guest_house|hostel)\$"]["name"];'
-        ');out center 80;';
+    const ruido = '^(parking|parking_space|parking_entrance|bicycle_parking|bench|toilets|waste_basket|recycling|post_box|vending_machine|bicycle_rental|charging_station|shelter|drinking_water|fountain)\$';
+    final r0 = '(around:$raio,${p.latitude},${p.longitude})';
+    final q = '[out:json][timeout:8];('
+        'nwr$r0["name"]["amenity"]["amenity"!~"$ruido"];'
+        'nwr$r0["name"]["shop"];'
+        'nwr$r0["name"]["tourism"]["tourism"!~"^(information|viewpoint|artwork)\$"];'
+        'nwr$r0["name"]["leisure"];'
+        'nwr$r0["name"]["office"];'
+        ');out center 150;';
     Future<List<Lugar>> um(String url) async {
-      final r = await http.post(Uri.parse(url), body: {'data': q}).timeout(const Duration(seconds: 7));
+      final r = await http.post(Uri.parse(url), body: {'data': q}).timeout(const Duration(seconds: 9));
       if (r.statusCode != 200) throw Exception('http');
       final j = jsonDecode(r.body) as Map<String, dynamic>;
       return ((j['elements'] as List?) ?? []).map<Lugar?>((e) {
         final t = (e['tags'] as Map?) ?? {};
         final lat = (e['lat'] ?? (e['center'] as Map?)?['lat']) as num?, lng = (e['lon'] ?? (e['center'] as Map?)?['lon']) as num?;
         if (t['name'] == null || lat == null || lng == null) return null;
-        return Lugar(nome: '${t['name']}', tipo: '${t['amenity'] ?? t['tourism'] ?? ''}', endereco: [t['addr:street'], t['addr:housenumber']].where((x) => x != null).join(', '), cidade: '${t['addr:city'] ?? ''}', lat: lat.toDouble(), lng: lng.toDouble());
+        return Lugar(nome: '${t['name']}', tipo: _rotulo('${t['amenity'] ?? t['shop'] ?? t['tourism'] ?? t['leisure'] ?? t['office'] ?? ''}'), endereco: [t['addr:street'], t['addr:housenumber']].where((x) => x != null).join(', '), cidade: '${t['addr:city'] ?? ''}', lat: lat.toDouble(), lng: lng.toDouble());
       }).whereType<Lugar>().toList();
     }
     return Future.any(_overpass.map(um));
@@ -213,7 +220,8 @@ class _TelaCheckinState extends State<TelaCheckin> {
           ),
           if (buscandoGps) const LinearProgressIndicator(color: ouro, minHeight: 2),
           if (erroGps != null) Padding(padding: const EdgeInsets.all(16), child: Text(erroGps!, style: const TextStyle(color: erro))),
-          if (pos != null && !modoBusca) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(provisoria ? 'Confirmando sua posição…' : 'Lugares perto de você (até ~700 m)', style: const TextStyle(color: suave, fontSize: 12))),
+          if (pos != null && !modoBusca) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(provisoria ? 'Confirmando sua posição…' : 'Lugares em até $raio m de você', style: const TextStyle(color: suave, fontSize: 12))),
+          if (pos != null && !modoBusca) Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () { raio = raio == 300 ? 700 : 300; carregar(); }, child: Text(raio == 300 ? 'Ampliar para 700 m' : 'Voltar para 300 m', style: const TextStyle(color: ouro, fontSize: 12)))),
           Expanded(
             child: lista.isEmpty && !carregando
                 ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
