@@ -5,6 +5,7 @@ import 'chat.dart';
 import 'checkin.dart';
 import 'comum.dart';
 import 'feed.dart';
+import 'radar.dart';
 
 const _site = 'https://comunidadeliberal.com.br';
 
@@ -37,7 +38,7 @@ class _CascaState extends State<Casca> {
     final telas = <Widget>[
       const Feed(modo: 'seguindo'),
       const Feed(modo: 'ultimas'),
-      _emBreve('Radar', 'radar.html'),
+      const Radar(),
       _emBreve('Fórum', 'forum.html'),
       _emBreve('Grupos', 'circulos.html'),
     ];
