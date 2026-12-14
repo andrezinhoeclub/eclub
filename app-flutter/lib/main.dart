@@ -30,6 +30,7 @@ class App extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'Comunidade Liberal',
         debugShowCheckedModeBanner: false,
+        builder: (ctx, child) => ValueListenableBuilder<double>(valueListenable: escalaTexto, builder: (_, e, __) => MediaQuery(data: MediaQuery.of(ctx).copyWith(textScaler: TextScaler.linear(e)), child: child!)),
         theme: ThemeData(
           brightness: Brightness.dark,
           scaffoldBackgroundColor: fundo,

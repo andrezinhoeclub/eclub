@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const ouro = Color(0xFFD6B26E), fundo = Color(0xFF0B0A09), cartao = Color(0xFF15120E);
 const cartao2 = Color(0xFF1E1A14), linha = Color(0xFF2B251C), suave = Color(0xFFA8998A);
 const texto = Color(0xFFF3ECE0), erro = Color(0xFFE5484D);
+final ValueNotifier<double> escalaTexto = ValueNotifier<double>(1.0);
 
 SupabaseClient get sb => Supabase.instance.client;
 

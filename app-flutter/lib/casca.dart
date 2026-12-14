@@ -4,6 +4,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'chat.dart';
 import 'checkin.dart';
 import 'comum.dart';
+import 'menu.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'conta.dart';
 import 'editar.dart';
 import 'feed.dart';
@@ -24,6 +26,14 @@ class Casca extends StatefulWidget {
 
 class _CascaState extends State<Casca> {
   int aba = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((p) { escalaTexto.value = p.getBool('letras_grandes') == true ? 1.2 : 1.0; });
+  }
+
+  Widget _icone(IconData i, String dica, VoidCallback f) => IconButton(icon: Icon(i, color: ouro), tooltip: dica, onPressed: f);
 
   Future<void> noSite(String pagina) => launchUrl(Uri.parse('$_site/$pagina'), mode: LaunchMode.externalApplication);
 
@@ -52,23 +62,23 @@ class _CascaState extends State<Casca> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: cartao,
+        centerTitle: true,
         title: const Text('Comunidade Liberal', style: TextStyle(color: ouro, fontStyle: FontStyle.italic)),
-        actions: [
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.apps, color: ouro),
-            tooltip: 'Mais',
-            color: cartao,
-            onSelected: (v) {
-              if (v == 'e') Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Eventos')), body: const Eventos())));
-              if (v == 'a') Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaAoVivo()));
-              if (v == 'r') Navigator.push(context, MaterialPageRoute(builder: (_) => const Ranking()));
-            },
-            itemBuilder: (_) => const [PopupMenuItem(value: 'a', child: Text('📸 Ao Vivo')), PopupMenuItem(value: 'e', child: Text('📅 Eventos')), PopupMenuItem(value: 'r', child: Text('🏆 Ranking'))],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(52),
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+            decoration: BoxDecoration(color: cartao2, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+              _icone(Icons.menu, 'Menu', () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaMenu(irAba: (i) => setState(() => aba = i))))),
+              _icone(Icons.event_outlined, 'Eventos', () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Eventos')), body: const Eventos())))),
+              _icone(Icons.place_outlined, 'Check-in', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaCheckin()))),
+              _icone(Icons.mail_outline, 'Mensagens', () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Mensagens')), body: const Conversas())))),
+              _icone(Icons.photo_camera_outlined, 'Ao Vivo', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaAoVivo()))),
+              _icone(Icons.emoji_events_outlined, 'Ranking', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const Ranking()))),
+            ]),
           ),
-          IconButton(icon: const Icon(Icons.place, color: ouro), tooltip: 'Check-in', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaCheckin()))),
-          IconButton(icon: const Icon(Icons.mail_outline, color: ouro), tooltip: 'Mensagens', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Mensagens')), body: const Conversas())))),
-          IconButton(icon: const Icon(Icons.person_outline, color: ouro), tooltip: 'Meu perfil', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MeuPerfil()))),
-        ],
+        ),
       ),
       body: telas[aba],
       bottomNavigationBar: NavigationBar(
