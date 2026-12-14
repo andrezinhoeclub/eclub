@@ -233,7 +233,8 @@ class _TelaCheckinState extends State<TelaCheckin> {
           try {
             final tem = num.tryParse('${d['lat'] ?? d['latitude']}') != null;
             final x = _deRegistro(tem ? d : {...d, 'lat': 0, 'lng': 0});
-            x.dist = (tem && pos != null) ? distM(pos!.latitude, pos!.longitude, x.lat, x.lng) : double.nan;
+            final dsrv = num.tryParse('${d['distancia_m']}');
+            x.dist = dsrv != null ? dsrv.toDouble() : ((tem && pos != null) ? distM(pos!.latitude, pos!.longitude, x.lat, x.lng) : double.nan);
             nossos.add(x);
           } catch (_) {}
         }
@@ -322,7 +323,7 @@ class _TelaCheckinState extends State<TelaCheckin> {
                     itemBuilder: (c, i) {
                       if (i >= lista.length) return const Padding(padding: EdgeInsets.all(16), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: ouro, strokeWidth: 2))));
                       final l = lista[i];
-                      final dentro = pos != null && !provisoria && (l.dist.isNaN || l.dist <= (l.raio > 0 ? l.raio : 150));
+                      final dentro = pos != null && !provisoria && (l.dist.isNaN || l.dist <= (l.raio > 0 ? l.raio : 150) + (pos!.accuracy > 100 ? 100 : pos!.accuracy));
                       return ListTile(
                         title: Text(l.nome, style: const TextStyle(fontWeight: FontWeight.w700)),
                         subtitle: Text([if (l.tipo.isNotEmpty) l.tipo, [l.endereco, l.cidade].where((e) => e.isNotEmpty).join(', ')].where((e) => e.isNotEmpty).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: suave)),

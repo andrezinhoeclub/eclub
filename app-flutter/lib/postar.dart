@@ -104,22 +104,41 @@ class _EditorRostoState extends State<EditorRosto> {
         im = im.width >= im.height ? img.copyResize(im, width: 1600) : img.copyResize(im, height: 1600);
       }
       base = im;
-      final tmp = File('${Directory.systemTemp.path}/cl-${DateTime.now().microsecondsSinceEpoch}.jpg');
-      await tmp.writeAsBytes(img.encodeJpg(im, quality: 90));
       try {
-        final det = FaceDetector(options: FaceDetectorOptions(performanceMode: FaceDetectorMode.accurate, minFaceSize: 0.03));
-        final faces = await det.processImage(InputImage.fromFilePath(tmp.path));
-        await det.close();
-        for (final f in faces) {
-          final b = f.boundingBox;
-          final mx = b.width * 0.18, my = b.height * 0.28;
-          auto.add(Rect.fromLTRB(b.left - mx, b.top - my * 1.3, b.right + mx, b.bottom + my * 1.0));
+        final det = FaceDetector(options: FaceDetectorOptions(performanceMode: FaceDetectorMode.accurate, minFaceSize: 0.02, enableTracking: false));
+        Future<List<Rect>> achar(img.Image x) async {
+          final tmp = File('${Directory.systemTemp.path}/cl-${DateTime.now().microsecondsSinceEpoch}.jpg');
+          await tmp.writeAsBytes(img.encodeJpg(x, quality: 90));
+          try {
+            final fs = await det.processImage(InputImage.fromFilePath(tmp.path));
+            return fs.map((f) => f.boundingBox).toList();
+          } finally { try { await tmp.delete(); } catch (_) {} }
         }
-        status = auto.isEmpty ? 'Nenhum rosto encontrado automaticamente. Confira a foto e borre à mão se precisar.' : '${auto.length} rosto(s) escondido(s) automaticamente. Confira e borre mais se precisar.';
-      } catch (_) {
-        status = 'A detecção automática falhou. Borre os rostos à mão, tocando na foto.';
+        final w = im.width.toDouble(), h = im.height.toDouble();
+        final achados = <Rect>[...await achar(im)];
+        // Também procura com a foto girada (rostos deitados/de lado), como o detector do site faz.
+        for (final ang in [90, 270]) {
+          try {
+            final r = img.copyRotate(im, angle: ang);
+            for (final b in await achar(r)) {
+              achados.add(ang == 90 ? Rect.fromLTRB(b.top, h - b.right, b.bottom, h - b.left) : Rect.fromLTRB(w - b.bottom, b.left, w - b.top, b.right));
+            }
+          } catch (_) {}
+        }
+        await det.close();
+        final unicos = <Rect>[];
+        for (final b in achados) {
+          final repetido = unicos.any((u) { final i = u.intersect(b); if (i.width <= 0 || i.height <= 0) return false; final ia = i.width * i.height; final menor = (u.width * u.height) < (b.width * b.height) ? u.width * u.height : b.width * b.height; return ia / menor > 0.4; });
+          if (!repetido) unicos.add(b);
+        }
+        for (final b in unicos) {
+          final mx = b.width * 0.22, my = b.height * 0.3;
+          auto.add(Rect.fromLTRB(b.left - mx, b.top - my * 1.4, b.right + mx, b.bottom + my * 1.1));
+        }
+        status = auto.isEmpty ? 'Nenhum rosto encontrado automaticamente. Passe o dedo sobre cada rosto para esconder e confirme.' : '${auto.length} rosto(s) escondido(s) automaticamente. Confira, borre mais se precisar e confirme.';
+      } catch (e) {
+        status = 'A detecção automática falhou (${e.toString().split('\n').first}). Borre os rostos à mão, tocando na foto.';
       }
-      try { await tmp.delete(); } catch (_) {}
       await desenhar();
     } catch (_) {
       if (mounted) setState(() { erroFatal = 'Não foi possível preparar esta foto.'; trabalhando = false; });

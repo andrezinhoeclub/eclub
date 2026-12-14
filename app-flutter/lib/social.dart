@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'chat.dart';
 import 'comum.dart';
 import 'avaliacao.dart';
+import 'campos.dart';
 import 'conta.dart';
 import 'editar.dart';
 import 'postar.dart';
@@ -296,7 +297,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
   }
 
   Future<void> carregar() async {
-    try { p = await sb.from('perfis_publicos').select('id, numero, apelido, tipo, sexo_1, sexo_2, idade_1, idade_2, cidade, uf, bio, foto_perfil, ultimo_acesso, criado_em, verificado, capa, procura').eq('id', widget.id).maybeSingle(); } catch (_) {}
+    try { p = await sb.from('perfis_publicos').select('id, numero, apelido, tipo, sexo_1, sexo_2, idade_1, idade_2, cidade, uf, bio, foto_perfil, ultimo_acesso, criado_em, verificado, capa, procura, detalhes').eq('id', widget.id).maybeSingle(); } catch (_) {}
     try { final l = await _lista('relacao_com', {'p_id': widget.id}); r = l.isNotEmpty ? l.first : {}; } catch (_) {}
     try { final l = await _lista('numeros_perfil', {'p_id': widget.id}); n = l.isNotEmpty ? l.first : {}; } catch (_) {}
     if (p != null) medalhas = await medalhasDe(widget.id, p!);
@@ -408,6 +409,38 @@ class _PerfilMembroState extends State<PerfilMembro> {
           child: Column(children: [Text('$ic $v', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ouro)), Text(t, style: const TextStyle(color: suave, fontSize: 11.5))]),
         ),
       );
+
+  List<Widget> _detalhes(bool casal) {
+    final d = p!['detalhes'];
+    if (d is! Map || d.isEmpty) return [];
+    Widget cx(String titulo, List<Widget> filhos) => Container(
+          width: double.infinity, margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(titulo, style: const TextStyle(color: ouro, fontWeight: FontWeight.w700)), const SizedBox(height: 6), ...filhos]),
+        );
+    Widget lin(String k, String v) => Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 120, child: Text(k, style: const TextStyle(color: suave, fontSize: 13))), Expanded(child: Text(v, style: const TextStyle(fontSize: 13.5)))]));
+    final out = <Widget>[_titulo('Informações')];
+    final geral = <Widget>[];
+    for (final c in camposGeral) { final v = d[c[0]]; if (v != null && '$v'.isNotEmpty) geral.add(lin('${c[1]}', '$v')); }
+    final inter = d['interesse'];
+    if (inter is List && inter.isNotEmpty) geral.add(lin('Interesse em', inter.join(', ')));
+    if (geral.isNotEmpty) out.add(cx('Geral', geral));
+    for (final n in [1, 2]) {
+      final pi = d['p$n'];
+      if (pi is! Map || pi.isEmpty || (n == 2 && !casal)) continue;
+      final sx = n == 1 ? p!['sexo_1'] : p!['sexo_2'];
+      final linhas = <Widget>[];
+      for (final c in camposPessoa) { final v = pi[c[0]]; if (v != null && '$v'.isNotEmpty) linhas.add(lin('${c[1]}', '$v')); }
+      if (linhas.isEmpty) continue;
+      final nome = '${pi['nome'] ?? ''}'.trim();
+      out.add(cx(nome.isNotEmpty ? nome : (casal ? (sx == 'M' ? 'Ele' : 'Ela') : 'Sobre mim'), linhas));
+    }
+    final pr = d['praticas'];
+    if (pr is Map && pr.isNotEmpty) {
+      out.add(cx('O que curtem', [for (final e in pr.entries) lin('${e.key}', praticaNiveis['${e.value}'] ?? '${e.value}')]));
+    }
+    return out.length == 1 ? [] : out;
+  }
 
   Widget _titulo(String t) => Padding(padding: const EdgeInsets.fromLTRB(4, 18, 4, 8), child: Text(t, style: const TextStyle(color: ouro, fontWeight: FontWeight.w700, fontSize: 15)));
 
@@ -594,6 +627,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
             ),
           ],
         ],
+        ..._detalhes(casal),
         _titulo('Fotolog (${fotos.length} fotos)'),
         Container(
           padding: const EdgeInsets.all(8),
