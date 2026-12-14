@@ -1,5 +1,6 @@
 // Tela principal depois de entrar: barra de baixo + Início, Últimas, Radar, Fórum, Grupos; Chat e Perfil.
 import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'chat.dart';
@@ -32,6 +33,7 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
   int aba = 0;
   Timer? _t;
   bool _mostrando = false;
+  DateTime? _ultimoVoltar;
 
   @override
   void initState() {
@@ -92,7 +94,17 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
       const Forum(),
       const Grupos(),
     ];
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (aba != 0) { _aba(0); return; }
+        final agora = DateTime.now();
+        if (_ultimoVoltar != null && agora.difference(_ultimoVoltar!).inSeconds < 2) { SystemNavigator.pop(); return; }
+        _ultimoVoltar = agora;
+        aviso(context, 'Toque em voltar de novo para sair');
+      },
+      child: Scaffold(
       body: Column(children: [
         BarraTopo(
           aoTocarMarca: () => _aba(0),
@@ -121,7 +133,7 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
           ItemBaixo(Icons.groups_outlined, 'Grupos', 'grupos'),
         ],
       ),
-    );
+    ));
   }
 }
 

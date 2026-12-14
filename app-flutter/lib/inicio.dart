@@ -215,11 +215,14 @@ class _InicioState extends State<Inicio> {
           ]),
         ),
         if (abrirCompor) _compor,
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Row(children: [_aba('Publicações', 0), _aba('Histórico', 1), _aba('Atividades', 2)])),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Row(children: widget.modo == 'ultimas' ? [_aba('📷 Fotolog', 0), _aba('🆕 Perfis', 1), _aba('🟢 Acessos', 2)] : [_aba('Publicações', 0), _aba('Histórico', 1), _aba('Atividades', 2)])),
       ]);
 
   @override
   Widget build(BuildContext context) {
+    if (widget.modo == 'ultimas' && aba != 0) {
+      return ListView(children: [_cabecalho, GradePerfis(key: ValueKey('gp$aba'), lista: aba == 1 ? 'novos' : 'acessos')]);
+    }
     if (aba == 2) {
       return ListView(children: [_cabecalho, const Atividades()]);
     }
@@ -264,6 +267,86 @@ class _AtividadesState extends State<Atividades> {
           title: Text('${a['apelido'] ?? ''} ${txt[a['tipo']] ?? ''}'),
           subtitle: Text(tempo(a['quando'] as String?), style: const TextStyle(color: suave, fontSize: 12)),
         ),
+    ]);
+  }
+}
+
+
+/// Últimas > Perfis (membros novos, com selo NOVO) e Acessos (quem entrou por último).
+class GradePerfis extends StatefulWidget {
+  final String lista; // 'novos' ou 'acessos'
+  const GradePerfis({super.key, required this.lista});
+  @override
+  State<GradePerfis> createState() => _GradePerfisState();
+}
+
+class _GradePerfisState extends State<GradePerfis> {
+  String tipo = '';
+  bool carregando = true, erro = false;
+  List<Map<String, dynamic>> dados = [];
+
+  @override
+  void initState() { super.initState(); carregar(); }
+
+  Future<void> carregar() async {
+    setState(() { carregando = true; erro = false; });
+    try {
+      final r = await sb.rpc('ultimas_perfis', params: {'p_lista': widget.lista, 'p_tipo': tipo.isEmpty ? null : tipo, 'p_uf': null});
+      dados = (r as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) { erro = true; }
+    if (mounted) setState(() => carregando = false);
+  }
+
+  Widget _filtro(String t, String v) => Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: ChoiceChip(label: Text(t), selected: tipo == v, onSelected: (_) { tipo = v; carregar(); }, selectedColor: const Color(0x33D6B26E), side: BorderSide(color: tipo == v ? ouro : linha), backgroundColor: cartao),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final filtros = SizedBox(
+      height: 44,
+      child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: [
+        _filtro('Todos', ''), _filtro('Casais', 'casal'), _filtro('Homens', 'solteiro'), _filtro('Mulheres', 'solteira'),
+      ]),
+    );
+    if (carregando) return Column(children: [filtros, const Padding(padding: EdgeInsets.all(30), child: CircularProgressIndicator(color: ouro))]);
+    if (erro || dados.isEmpty) return Column(children: [filtros, Padding(padding: const EdgeInsets.all(30), child: Text(erro ? 'Não foi possível carregar.' : 'Ninguém por aqui ainda.', style: const TextStyle(color: suave)))]);
+    return Column(children: [
+      filtros,
+      GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(8),
+        itemCount: dados.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.72),
+        itemBuilder: (c, i) {
+          final p = dados[i];
+          final q = DateTime.tryParse('${p['quando'] ?? ''}');
+          final novo = widget.lista == 'novos' && q != null && DateTime.now().toUtc().difference(q.toUtc()).inDays < 3;
+          final foto = p['foto_perfil'] as String?;
+          return InkWell(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: '${p['id']}'))),
+            child: Container(
+              decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+              padding: const EdgeInsets.all(6),
+              child: Column(children: [
+                Expanded(
+                  child: Stack(children: [
+                    Positioned.fill(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: (foto == null || foto.isEmpty) ? Container(color: cartao2, alignment: Alignment.center, child: Text(p['tipo'] == 'casal' ? '💑' : (p['tipo'] == 'solteira' ? '👩' : '👨'), style: const TextStyle(fontSize: 28))) : SizedBox.expand(child: FotoProtegida(caminho: foto)))),
+                    if (p['online'] == true) Positioned(right: 5, top: 5, child: Container(width: 10, height: 10, decoration: BoxDecoration(color: const Color(0xFF51B36A), shape: BoxShape.circle, border: Border.all(color: cartao, width: 1.5)))),
+                    if (novo) Positioned(left: 4, top: 4, child: Container(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1), decoration: BoxDecoration(color: const Color(0xFFE5484D), borderRadius: BorderRadius.circular(6)), child: const Text('NOVO', style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800)))),
+                  ]),
+                ),
+                const SizedBox(height: 4),
+                Text('${p['apelido']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                Text([p['uf'], p['cidade']].where((x) => x != null && '$x'.isNotEmpty).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: suave, fontSize: 10.5)),
+                Text((widget.lista == 'novos' ? 'entrou ' : '') + tempo('${p['quando'] ?? ''}'), maxLines: 1, style: const TextStyle(color: ouro, fontSize: 10)),
+              ]),
+            ),
+          );
+        },
+      ),
     ]);
   }
 }

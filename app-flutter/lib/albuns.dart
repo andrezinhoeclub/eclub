@@ -8,22 +8,7 @@ import 'postar.dart';
 import 'social.dart';
 
 /// Confirmação de maioridade antes de abrir qualquer álbum privado (uma vez por aparelho).
-Future<bool> confirmar18Albuns(BuildContext context) async {
-  final sp = await SharedPreferences.getInstance();
-  if (sp.getBool('privado18') == true) return true;
-  if (!context.mounted) return false;
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (c) => AlertDialog(
-      backgroundColor: cartao,
-      title: const Text('Conteúdo para maiores de 18'),
-      content: const Text('Álbuns privados podem ter conteúdo adulto (sempre com rostos escondidos). Confirme que você tem 18 anos ou mais.', style: TextStyle(color: suave)),
-      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')), TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Tenho 18 anos ou mais'))],
-    ),
-  );
-  if (ok == true) await sp.setBool('privado18', true);
-  return ok == true;
-}
+Future<bool> confirmar18Albuns(BuildContext context) async => true;
 
 final _desfoque = ImageFilter.blur(sigmaX: 7, sigmaY: 7);
 

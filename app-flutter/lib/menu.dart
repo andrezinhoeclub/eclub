@@ -132,6 +132,14 @@ class _TelaMenuState extends State<TelaMenu> {
               onTap: () => _abrir(const MeuPerfil()),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: Row(children: [
+              Expanded(child: OutlinedButton.icon(onPressed: () => _abrir(const EditarPerfil()), icon: const Icon(Icons.edit_outlined, color: ouro), label: const Text('Editar meu perfil'))),
+              const SizedBox(width: 8),
+              Expanded(child: ValueListenableBuilder<bool>(valueListenable: discreta, builder: (_, d, __) => OutlinedButton.icon(onPressed: () async { discreta.value = !d; final sp = await SharedPreferences.getInstance(); await sp.setBool('discreta', !d); }, icon: Icon(d ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: ouro), label: Text(d ? 'Fotos: desfocadas' : 'Fotos: nítidas')))),
+            ]),
+          ),
           Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 0), child: TextField(onChanged: (v) => setState(() => busca = v), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar ferramenta…'))),
           if (busca.isEmpty) ...[
             _cab('Configurações'),
@@ -150,10 +158,6 @@ class _TelaMenuState extends State<TelaMenu> {
                     selected: {d},
                     onSelectionChanged: (s) async {
                       final v = s.first;
-                      if (!v) {
-                        final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(backgroundColor: cartao, title: const Text('Mostrar as fotos sem desfoque?'), content: const Text('Algumas fotos podem ter conteúdo adulto. Confirme que você tem 18 anos ou mais.', style: TextStyle(color: suave)), actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')), TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Tenho 18 anos ou mais'))]));
-                        if (ok != true) return;
-                      }
                       discreta.value = v;
                       final sp = await SharedPreferences.getInstance();
                       await sp.setBool('discreta', v);
