@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'casca.dart' show Casca;
+import 'comum.dart' show escalaTexto;
 
 const supaUrl = 'https://ivvizhzzxlqzbvcdjvlh.supabase.co';
 const supaChave = 'sb_publishable_Y8mQ5JiIIbFHTa9UXyonIQ_h8cmFqfb'; // chave pública
