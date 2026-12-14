@@ -5,6 +5,7 @@ import 'chat.dart';
 import 'checkin.dart';
 import 'comum.dart';
 import 'conta.dart';
+import 'editar.dart';
 import 'feed.dart';
 import 'aovivo.dart';
 import 'eventos.dart';
@@ -117,7 +118,9 @@ class _MeuPerfilState extends State<MeuPerfil> {
                 const SizedBox(height: 20),
                 const Text('Foto de perfil: sem nudez e sem menores de idade. Perfis que descumprirem as regras são removidos.', textAlign: TextAlign.center, style: TextStyle(color: suave, fontSize: 12)),
                 const SizedBox(height: 10),
-                OutlinedButton(onPressed: () => launchUrl(Uri.parse('$_site/meu-perfil.html'), mode: LaunchMode.externalApplication), child: const Text('Editar perfil e foto no site')),
+                OutlinedButton(onPressed: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditarPerfil())); }, child: const Text('Editar perfil')),
+                const SizedBox(height: 10),
+                OutlinedButton(onPressed: () => launchUrl(Uri.parse('$_site/meu-perfil.html'), mode: LaunchMode.externalApplication), child: const Text('Trocar foto no site')),
                 const SizedBox(height: 10),
                 OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSeguranca())), child: const Text('Segurança e conta (código, senha, excluir conta)')),
                 const SizedBox(height: 10),
