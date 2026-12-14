@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'comum.dart';
 import 'social.dart';
+import 'postar.dart';
 
 const _gerais = [
   ['interessante', '💡 Interessante', 'Muito mais que sexo…'], ['melhor_ao_vivo', '🌟 Ainda Melhor Ao Vivo', 'Supera expectativas…'],
@@ -154,9 +155,23 @@ class _TelaFotologState extends State<TelaFotolog> {
     if (mounted) setState(() => carregando = false);
   }
 
+  Future<void> adicionar() async {
+    final b = await escolherFoto(context);
+    if (b == null || !mounted) return;
+    try {
+      final caminho = await subirFoto(b, album: 'publico');
+      final eu = sb.auth.currentUser!.id;
+      final p = await sb.from('perfis').select('foto_perfil').eq('id', eu).maybeSingle();
+      if (p != null && (p['foto_perfil'] == null || '${p['foto_perfil']}'.isEmpty)) { await sb.from('perfis').update({'foto_perfil': caminho}).eq('id', eu); }
+      if (mounted) aviso(context, 'Foto adicionada ✓');
+    } catch (_) { if (mounted) aviso(context, 'Não foi possível enviar a foto.'); }
+    carregar();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(backgroundColor: cartao, title: Text(widget.id == null ? 'Meu fotolog' : 'Fotolog')),
+        floatingActionButton: widget.id == null ? FloatingActionButton.extended(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408), icon: const Icon(Icons.add_a_photo), label: const Text('Adicionar foto'), onPressed: adicionar) : null,
         body: carregando
             ? const Center(child: CircularProgressIndicator(color: ouro))
             : fotos.isEmpty

@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'comum.dart';
 import 'social.dart';
+import 'postar.dart';
+import 'dart:typed_data';
 
 class Feed extends StatefulWidget {
   final String modo;
@@ -17,6 +19,7 @@ class _FeedState extends State<Feed> {
   String? ultimo;
   final texto_ = TextEditingController();
   bool publicando = false;
+  final fotosNovas = <Uint8List>[];
 
   @override
   void initState() { super.initState(); carregar(true); }
@@ -35,16 +38,28 @@ class _FeedState extends State<Feed> {
     if (mounted) setState(() => carregando = false);
   }
 
+  Future<void> anexar() async {
+    if (fotosNovas.length >= 4) { aviso(context, 'No máximo 4 fotos por publicação.'); return; }
+    final b = await escolherFoto(context);
+    if (b != null && mounted) setState(() => fotosNovas.add(b));
+  }
+
   Future<void> publicar() async {
     final t = texto_.text.trim();
-    if (t.isEmpty || publicando) return;
+    if ((t.isEmpty && fotosNovas.isEmpty) || publicando) return;
     setState(() => publicando = true);
+    final caminhos = <String>[];
     try {
-      await sb.from('posts').insert({'autor': sb.auth.currentUser!.id, 'texto': t, 'fotos': <String>[]});
+      for (final b in fotosNovas) { caminhos.add(await subirFoto(b, album: 'post', prefixo: 'post-')); }
+      await sb.from('posts').insert({'autor': sb.auth.currentUser!.id, 'texto': t.isEmpty ? null : t, 'fotos': caminhos});
       texto_.clear();
+      fotosNovas.clear();
       FocusManager.instance.primaryFocus?.unfocus();
       await carregar(true);
-    } catch (_) { if (mounted) aviso(context, 'Não foi possível publicar. Tente de novo.'); }
+    } catch (_) {
+      await apagarFotosEnviadas(caminhos);
+      if (mounted) aviso(context, 'Não foi possível publicar. Tente de novo.');
+    }
     if (mounted) setState(() => publicando = false);
   }
 
@@ -57,10 +72,23 @@ class _FeedState extends State<Feed> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: linha))),
-              child: Row(children: [
-                Expanded(child: TextField(controller: texto_, maxLength: 1000, decoration: const InputDecoration(hintText: 'No que você está pensando?', counterText: ''))),
-                const SizedBox(width: 8),
-                FilledButton(onPressed: publicando ? null : publicar, style: FilledButton.styleFrom(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408)), child: const Text('Postar')),
+              child: Column(children: [
+                Row(children: [
+                  Expanded(child: TextField(controller: texto_, maxLength: 1000, decoration: const InputDecoration(hintText: 'No que você está pensando?', counterText: ''))),
+                  IconButton(onPressed: publicando ? null : anexar, icon: const Icon(Icons.add_a_photo_outlined, color: ouro), tooltip: 'Foto'),
+                  FilledButton(onPressed: publicando ? null : publicar, style: FilledButton.styleFrom(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408)), child: Text(publicando ? '...' : 'Postar')),
+                ]),
+                if (fotosNovas.isNotEmpty)
+                  SizedBox(
+                    height: 76,
+                    child: ListView(scrollDirection: Axis.horizontal, children: [
+                      for (var i = 0; i < fotosNovas.length; i++)
+                        Stack(children: [
+                          Padding(padding: const EdgeInsets.only(top: 8, right: 8), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(fotosNovas[i], width: 64, height: 64, fit: BoxFit.cover))),
+                          Positioned(right: 0, top: 0, child: GestureDetector(onTap: () => setState(() => fotosNovas.removeAt(i)), child: const CircleAvatar(radius: 10, backgroundColor: erro, child: Icon(Icons.close, size: 12, color: Colors.white)))),
+                        ]),
+                    ]),
+                  ),
               ]),
             ),
           ...itens.map((p) => Cartao(key: ValueKey(p['id']), p: p, aoMudar: () => carregar(true))),

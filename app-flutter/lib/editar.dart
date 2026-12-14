@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'comum.dart';
+import 'postar.dart';
 
 class EditarPerfil extends StatefulWidget {
   const EditarPerfil({super.key});
@@ -30,6 +31,16 @@ class _EditarPerfilState extends State<EditarPerfil> {
     if (mounted) setState(() => carregando = false);
   }
 
+  Future<void> trocarFoto() async {
+    final b = await escolherFoto(context);
+    if (b == null || !mounted) return;
+    try {
+      final caminho = await subirFoto(b, album: 'publico');
+      await sb.from('perfis').update({'foto_perfil': caminho}).eq('id', sb.auth.currentUser!.id);
+      if (mounted) aviso(context, 'Foto de perfil trocada ✓');
+    } catch (_) { if (mounted) aviso(context, 'Não foi possível trocar a foto.'); }
+  }
+
   Future<void> salvar() async {
     if (cidade.text.trim().length < 2 || uf == null) { aviso(context, 'Informe cidade e UF.'); return; }
     if (procura.isEmpty) { aviso(context, 'Marque quem vocês procuram.'); return; }
@@ -46,6 +57,8 @@ class _EditarPerfilState extends State<EditarPerfil> {
         body: carregando
             ? const Center(child: CircularProgressIndicator(color: ouro))
             : ListView(padding: const EdgeInsets.all(16), children: [
+                OutlinedButton.icon(onPressed: trocarFoto, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('Trocar foto do perfil')),
+                const SizedBox(height: 14),
                 const Text('Sobre vocês', style: TextStyle(color: ouro, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
                 TextField(controller: bio, minLines: 4, maxLines: 8, maxLength: 600, decoration: const InputDecoration(hintText: 'Conte um pouco sobre vocês')),
@@ -62,7 +75,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
                 const SizedBox(height: 16),
                 FilledButton(onPressed: salvando ? null : salvar, child: Text(salvando ? 'Salvando…' : 'Salvar')),
                 const SizedBox(height: 10),
-                const Text('Trocar a foto do perfil e do álbum é feito no site, onde a proteção de rostos é aplicada.', style: TextStyle(color: suave, fontSize: 12)),
+                const Text('Toda foto passa pela proteção de rostos antes de ser enviada. Álbuns privados e vídeos continuam no site.', style: TextStyle(color: suave, fontSize: 12)),
               ]),
       );
 }
