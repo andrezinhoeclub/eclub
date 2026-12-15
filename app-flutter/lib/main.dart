@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'casca.dart' show Casca;
+import 'regras.dart' show Regras;
 import 'comum.dart' show escalaTexto;
 
 const supaUrl = 'https://ivvizhzzxlqzbvcdjvlh.supabase.co';
@@ -104,7 +105,7 @@ class _PortaState extends State<Porta> with WidgetsBindingObserver {
     }
     if (sessao == null) return Entrar(aoEntrar: () => setState(() { travado = false; sessao = sb.auth.currentSession; }));
     if (travado) return Trava(aoLiberar: () => setState(() => travado = false));
-    return const Casca();
+    return const Regras(child: Casca());
   }
 }
 
