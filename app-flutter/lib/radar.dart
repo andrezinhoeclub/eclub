@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'chat.dart';
+import 'casas.dart';
 import 'comum.dart';
 import 'lugares.dart' show avaliarLugar, estrelas;
 import 'social.dart';
@@ -236,6 +237,7 @@ class _TelaLugarState extends State<TelaLugar> {
         final x = (r is List && r.isNotEmpty) ? r.first : r;
         if (mounted) aviso(context, '${(x is Map ? x['mensagem'] : null) ?? (x is Map && x['ok'] == true ? 'Check-in feito ✓' : 'Não foi possível fazer o check-in.')}');
         carregar();
+        if (x is Map && x['ok'] == true && mounted) await mostrarBrinde(context, widget.id);
       } catch (_) { if (mounted) aviso(context, 'Não foi possível fazer o check-in.'); }
     }
     if (mounted) setState(() => fazendo = false);
@@ -267,6 +269,7 @@ class _TelaLugarState extends State<TelaLugar> {
                     if ((d['eventos_futuros'] ?? 0) != 0) Text('🎉 ${d['eventos_futuros']} evento(s)', style: const TextStyle(color: suave)),
                   ]),
                   const SizedBox(height: 6),
+                  SeloParceira(lugarId: widget.id),
                   FilledButton(onPressed: fazendo ? null : checkin, child: Text(fazendo ? 'Verificando…' : 'Fazer check-in aqui')),
                   const SizedBox(height: 8),
                   OutlinedButton(onPressed: () async { if (await avaliarLugar(context, widget.id, d)) carregar(); }, child: Text(d['minha_nota'] != null ? '⭐ Editar minha avaliação' : '⭐ Avaliar este lugar')),

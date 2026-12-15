@@ -6,6 +6,7 @@ import 'aovivo.dart';
 import 'casca.dart';
 import 'checkin.dart';
 import 'chat.dart';
+import 'casas.dart';
 import 'comum.dart';
 import 'conta.dart';
 import 'editar.dart';
@@ -37,13 +38,16 @@ class TelaMenu extends StatefulWidget {
 class _TelaMenuState extends State<TelaMenu> {
   Map<String, dynamic>? p;
   String busca = '';
+  List<Map<String, dynamic>> casas = [];
 
   @override
   void initState() {
     super.initState();
+    sb.rpc('minhas_casas').then((r) { if (mounted && r is List && r.isNotEmpty) setState(() => casas = r.map((e) => Map<String, dynamic>.from(e as Map)).toList()); }, onError: (_) {});
     sb.from('perfis').select('apelido, cidade, uf, foto_perfil').eq('id', sb.auth.currentUser!.id).maybeSingle().then((r) { if (mounted) setState(() => p = r); });
   }
 
+  void _casas() {}
   void _abrir(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
   void _aba(int i) { Navigator.pop(context); widget.irAba(i); }
 
@@ -101,6 +105,7 @@ class _TelaMenuState extends State<TelaMenu> {
       _Item(Icons.block, 'Perfis Bloqueados', () => _abrir(const TelaBloqueados())),
       _Item(Icons.rule, 'Informativos (regras)', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/regras.html'), mode: LaunchMode.externalApplication)),
       _Item(Icons.help_outline, 'Ajuda', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/suporte.html#faq'), mode: LaunchMode.externalApplication)),
+      if (casas.isNotEmpty) _Item(Icons.storefront_outlined, 'Painel da casa (brindes)', () => _abrir(TelaPainelCasa(casaId: casas.length == 1 ? '${casas.first['id']}' : null))),
       _Item(Icons.support_agent, 'Falar com a Administração', () => _abrir(const TelaSuporte()), chave: 'suporte'),
     ];
     bool bate(_Item i) => busca.isEmpty || i.nome.toLowerCase().contains(busca.toLowerCase());

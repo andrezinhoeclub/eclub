@@ -5,6 +5,7 @@ import 'dart:math' as m;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'casas.dart';
 import 'comum.dart';
 
 const _overpass = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -292,7 +293,7 @@ class _TelaCheckinState extends State<TelaCheckin> {
       }
       final r = await sb.rpc('fazer_checkin', params: {'p_lugar': id, 'p_lat': pos!.latitude, 'p_lng': pos!.longitude, 'p_precisao': pos!.accuracy.round(), 'p_visivel': 'feed', 'p_evento': null});
       final x = (r is List && r.isNotEmpty) ? r.first : r;
-      if (x is Map && x['ok'] == true) { if (mounted) aviso(context, '${x['mensagem'] ?? 'Check-in feito ✓'}'); carregar(); }
+      if (x is Map && x['ok'] == true) { if (mounted) aviso(context, '${x['mensagem'] ?? 'Check-in feito ✓'}'); carregar(); if (mounted) await mostrarBrinde(context, id); }
       else { if (mounted) aviso(context, '${(x is Map ? x['mensagem'] : null) ?? 'Não foi possível fazer o check-in.'}'); }
     } catch (e) { if (mounted) aviso(context, 'Não foi possível fazer o check-in.'); }
   }
