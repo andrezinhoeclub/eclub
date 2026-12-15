@@ -106,7 +106,7 @@ class _TelaMenuState extends State<TelaMenu> {
       _Item(Icons.block, 'Perfis Bloqueados', () => _abrir(const TelaBloqueados())),
       _Item(Icons.rule, 'Informativos (regras)', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/regras.html'), mode: LaunchMode.externalApplication)),
       _Item(Icons.help_outline, 'Ajuda', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/suporte.html#faq'), mode: LaunchMode.externalApplication)),
-      if (p != null && p['tipo'] != 'solteira') _Item(Icons.workspace_premium_outlined, 'Planos e Pagamento', () => _abrir(const TelaPlanos())),
+      if (p != null && p!['tipo'] != 'solteira') _Item(Icons.workspace_premium_outlined, 'Planos e Pagamento', () => _abrir(const TelaPlanos())),
       if (casas.isNotEmpty) _Item(Icons.storefront_outlined, 'Painel da casa (brindes)', () => _abrir(TelaPainelCasa(casaId: casas.length == 1 ? '${casas.first['id']}' : null))),
       _Item(Icons.support_agent, 'Falar com a Administração', () => _abrir(const TelaSuporte()), chave: 'suporte'),
     ];
