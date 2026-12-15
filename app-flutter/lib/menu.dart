@@ -7,6 +7,7 @@ import 'casca.dart';
 import 'checkin.dart';
 import 'chat.dart';
 import 'casas.dart';
+import 'planos.dart';
 import 'comum.dart';
 import 'conta.dart';
 import 'editar.dart';
@@ -44,7 +45,7 @@ class _TelaMenuState extends State<TelaMenu> {
   void initState() {
     super.initState();
     sb.rpc('minhas_casas').then((r) { if (mounted && r is List && r.isNotEmpty) setState(() => casas = r.map((e) => Map<String, dynamic>.from(e as Map)).toList()); }, onError: (_) {});
-    sb.from('perfis').select('apelido, cidade, uf, foto_perfil').eq('id', sb.auth.currentUser!.id).maybeSingle().then((r) { if (mounted) setState(() => p = r); });
+    sb.from('perfis').select('apelido, cidade, uf, foto_perfil, tipo').eq('id', sb.auth.currentUser!.id).maybeSingle().then((r) { if (mounted) setState(() => p = r); });
   }
 
   void _casas() {}
@@ -105,6 +106,7 @@ class _TelaMenuState extends State<TelaMenu> {
       _Item(Icons.block, 'Perfis Bloqueados', () => _abrir(const TelaBloqueados())),
       _Item(Icons.rule, 'Informativos (regras)', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/regras.html'), mode: LaunchMode.externalApplication)),
       _Item(Icons.help_outline, 'Ajuda', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/suporte.html#faq'), mode: LaunchMode.externalApplication)),
+      if (p != null && p['tipo'] != 'solteira') _Item(Icons.workspace_premium_outlined, 'Planos e Pagamento', () => _abrir(const TelaPlanos())),
       if (casas.isNotEmpty) _Item(Icons.storefront_outlined, 'Painel da casa (brindes)', () => _abrir(TelaPainelCasa(casaId: casas.length == 1 ? '${casas.first['id']}' : null))),
       _Item(Icons.support_agent, 'Falar com a Administração', () => _abrir(const TelaSuporte()), chave: 'suporte'),
     ];
