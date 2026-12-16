@@ -168,8 +168,11 @@ class _EntrarState extends State<Entrar> {
     final e = email.text.trim().toLowerCase();
     if (!e.contains('@') || !e.contains('.')) { setState(() => msg = 'Digite seu e-mail no campo acima e toque de novo em "Esqueci minha senha".'); return; }
     setState(() => ocupado = true);
-    try { await sb.auth.resetPasswordForEmail(e, redirectTo: '$site/entrar.html'); } catch (_) {}
-    if (mounted) setState(() { ocupado = false; msg = 'Se este e-mail tiver conta, você vai receber um link para criar uma nova senha.'; });
+    String m = 'Se este e-mail tiver conta, você vai receber um link para criar uma nova senha (veja também o spam).';
+    try { await sb.auth.resetPasswordForEmail(e, redirectTo: '$site/entrar.html'); }
+    on AuthException catch (x) { m = RegExp('rate|too many|seconds', caseSensitive: false).hasMatch(x.message) ? 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' : 'Não foi possível enviar agora (${x.message}).'; }
+    catch (_) { m = 'Sem conexão. Tente de novo.'; }
+    if (mounted) setState(() { ocupado = false; msg = m; });
   }
 
   Future<void> abrir(String caminho) => launchUrl(Uri.parse('$site/$caminho'), mode: LaunchMode.externalApplication);
