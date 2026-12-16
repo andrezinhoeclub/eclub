@@ -1,6 +1,7 @@
 // Avaliação anônima de Amigos Reais (medalhas) e Fotolog.
 import 'package:flutter/material.dart';
 import 'comum.dart';
+import 'galeria.dart';
 import 'social.dart';
 import 'postar.dart';
 
@@ -182,8 +183,8 @@ class _TelaFotologState extends State<TelaFotolog> {
                     itemCount: fotos.length,
                     itemBuilder: (c, i) {
                       final f = fotos[i];
-                      return GestureDetector(onTap: widget.id == null ? () => opcoes(f) : null, child: Stack(fit: StackFit.expand, children: [
-                        ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoProtegida(caminho: '${f['caminho']}')),
+                      return GestureDetector(onLongPress: widget.id == null ? () => opcoes(f) : null, child: Stack(fit: StackFit.expand, children: [
+                        ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoProtegida(caminho: '${f['caminho']}', aoAbrir: () => abrirGaleria(context, [for (final g in fotos) ItemGaleria('${g['caminho']}', dono: alvo)], i))),
                         if ((f['curtidas'] ?? 0) != 0) Positioned(left: 4, bottom: 4, child: Container(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2), decoration: BoxDecoration(color: const Color(0xAA000000), borderRadius: BorderRadius.circular(8)), child: Text('❤️ ${f['curtidas']}', style: const TextStyle(fontSize: 11)))),
                       ]));
                     },

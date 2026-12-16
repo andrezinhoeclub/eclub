@@ -49,7 +49,8 @@ class FotoProtegida extends StatefulWidget {
   final bool nitida;
   final BoxFit fit;
   final double? altura;
-  const FotoProtegida({super.key, required this.caminho, this.nitida = false, this.fit = BoxFit.cover, this.altura});
+  final VoidCallback? aoAbrir; // toque na foto já revelada (abre a galeria)
+  const FotoProtegida({super.key, required this.caminho, this.nitida = false, this.fit = BoxFit.cover, this.altura, this.aoAbrir});
   @override
   State<FotoProtegida> createState() => _FotoProtegidaState();
 }
@@ -79,7 +80,7 @@ class _FotoProtegidaState extends State<FotoProtegida> {
     final base = Image.network(url!, fit: widget.fit, height: widget.altura, width: double.infinity,
         errorBuilder: (_, __, ___) => Container(height: widget.altura, color: cartao2));
     final img = marca == null ? base : Stack(children: [base, Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _MarcaPainter(marca!))))]);
-    if (revelada) return img;
+    if (revelada) return widget.aoAbrir == null ? img : GestureDetector(behavior: HitTestBehavior.opaque, onTap: widget.aoAbrir, child: img);
     return GestureDetector(
       onTap: () => setState(() => toques++),
       child: Stack(alignment: Alignment.center, children: [

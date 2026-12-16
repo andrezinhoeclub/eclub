@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'comum.dart';
 import 'lugares.dart' show TelaLugares;
+import 'eventos_form.dart';
 
 Future<List<Map<String, dynamic>>> _rows(String nome, Map<String, dynamic> p) async {
   final r = await sb.rpc(nome, params: p);
@@ -19,7 +20,8 @@ String _quando(dynamic iso) {
 String? _capa(dynamic c) => (c == null || '$c'.isEmpty) ? null : sb.storage.from('eventos').getPublicUrl('$c');
 
 class Eventos extends StatefulWidget {
-  const Eventos({super.key});
+  final String abaInicial;
+  const Eventos({super.key, this.abaInicial = 'proximos'});
   @override
   State<Eventos> createState() => _EventosState();
 }
@@ -30,7 +32,8 @@ const _diasLongos = ['domingo','segunda-feira','terça-feira','quarta-feira','qu
 const _diasCurtos = ['DOM','SEG','TER','QUA','QUI','SEX','SÁB'];
 
 class _EventosState extends State<Eventos> {
-  String aba = 'proximos', uf = '';
+  late String aba = widget.abaInicial;
+  String uf = '';
   List<Map<String, dynamic>> itens = [];
   bool carregando = true;
   String? erro;
@@ -158,6 +161,7 @@ class _EventosState extends State<Eventos> {
       onRefresh: carregar,
       child: ListView(padding: const EdgeInsets.only(bottom: 30), children: [
         _atalho('📅 Minha Agenda', () { aba = 'agenda'; carregar(); }),
+        _atalho('➕ Criar evento, agenda ou viagem', () async { final id = await criarEvento(context); if (id != null) carregar(); }),
         _atalho('📍 Lugares para Avaliar', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaLugares()))),
         Container(
           margin: const EdgeInsets.only(top: 8, bottom: 1),
@@ -282,7 +286,9 @@ class _TelaEventoState extends State<TelaEvento> {
     }
     final bloqueado = passado || d?['lista'] == 'secreta' && d?['meu_status'] == null || d?['criador'] == eu;
     return Scaffold(
-      appBar: AppBar(backgroundColor: cartao, title: Text(d?['titulo'] ?? 'Evento')),
+      appBar: AppBar(backgroundColor: cartao, title: Text(d?['titulo'] ?? 'Evento'), actions: [
+        if (d != null && d['criador'] == eu) TextButton(onPressed: () async { final r = await Navigator.push<int>(context, MaterialPageRoute(builder: (_) => TelaFormEvento(tipo: '${d['tipo'] ?? 'evento'}', ev: d))); if (r != null) carregar(); }, child: const Text('✏️ Editar', style: TextStyle(color: ouro))),
+      ]),
       body: carregando
           ? const Center(child: CircularProgressIndicator(color: ouro))
           : d == null

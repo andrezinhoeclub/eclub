@@ -1,6 +1,7 @@
 // Feed de publicações: Siga-me ('seguindo') e Últimas ('ultimas').
 import 'package:flutter/material.dart';
 import 'comum.dart';
+import 'galeria.dart';
 import 'social.dart';
 
 class Feed extends StatefulWidget {
@@ -78,6 +79,11 @@ class _CartaoState extends State<Cartao> {
     } catch (_) { if (mounted) aviso(context, 'Sem conexão.'); }
   }
 
+  Future<void> abrirGaleriaPost(List<String> fotos, int n) {
+    final itens = [for (final f in fotos) ItemGaleria(f, post: (p['id'] as num).toInt(), texto: '${p['texto'] ?? ''}', criadoEm: p['criado_em'] as String?, dono: '${p['autor']}', curtidas: curtidas, comentarios: comentarios, euCurti: curti)];
+    return abrirGaleria(context, itens, n, aoMudar: (x) { if (mounted) setState(() { curti = x.euCurti; curtidas = x.curtidas; comentarios = x.comentarios; }); for (final o in itens) { o.euCurti = x.euCurti; o.curtidas = x.curtidas; o.comentarios = x.comentarios; } });
+  }
+
   Future<void> abrirComentarios() async {
     setState(() => comentando = !comentando);
     if (!comentando) return;
@@ -140,7 +146,7 @@ class _CartaoState extends State<Cartao> {
           ]),
         ),
         if ((p['texto'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: Text('${p['texto']}')),
-        for (final f in fotos) Padding(padding: const EdgeInsets.only(top: 8), child: FotoProtegida(caminho: f, altura: 260)),
+        for (var n = 0; n < fotos.length; n++) Padding(padding: const EdgeInsets.only(top: 8), child: FotoProtegida(caminho: fotos[n], altura: 260, aoAbrir: () => abrirGaleriaPost(fotos, n))),
         Row(children: [
           TextButton.icon(onPressed: curtir, icon: Icon(curti ? Icons.favorite : Icons.favorite_border, color: curti ? erro : suave, size: 20), label: Text('$curtidas', style: const TextStyle(color: suave))),
           TextButton.icon(onPressed: abrirComentarios, icon: const Icon(Icons.chat_bubble_outline, color: suave, size: 20), label: Text('$comentarios', style: const TextStyle(color: suave))),

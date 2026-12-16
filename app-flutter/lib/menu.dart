@@ -8,6 +8,7 @@ import 'checkin.dart';
 import 'chat.dart';
 import 'casas.dart';
 import 'planos.dart';
+import 'regras.dart' show perguntarQuem;
 import 'comum.dart';
 import 'conta.dart';
 import 'editar.dart';
@@ -26,7 +27,8 @@ class _Item {
   final String nome;
   final VoidCallback acao;
   final String? chave;
-  _Item(this.icone, this.nome, this.acao, {this.chave});
+  final bool mais; // fica atrás de "mostrar mais ferramentas…" (como no APK)
+  _Item(this.icone, this.nome, this.acao, {this.chave, this.mais = false});
 }
 
 class TelaMenu extends StatefulWidget {
@@ -41,11 +43,14 @@ class _TelaMenuState extends State<TelaMenu> {
   String busca = '';
   List<Map<String, dynamic>> casas = [];
   Map<String, dynamic>? ass;
+  String? quem;
+  bool maisAberto = false;
 
   @override
   void initState() {
     super.initState();
     sb.rpc('minhas_casas').then((r) { if (mounted && r is List && r.isNotEmpty) setState(() => casas = r.map((e) => Map<String, dynamic>.from(e as Map)).toList()); }, onError: (_) {});
+    sb.rpc('estado_sessao').then((r) { final l = (r is List && r.isNotEmpty) ? r.first : r; if (mounted && l is Map) setState(() => quem = l['quem'] as String?); }, onError: (_) {});
     sb.rpc('minha_assinatura').then((r) { final l = (r is List && r.isNotEmpty) ? r.first : r; if (mounted && l is Map) setState(() => ass = Map<String, dynamic>.from(l)); }, onError: (_) {});
     sb.from('perfis').select('apelido, cidade, uf, foto_perfil, tipo').eq('id', sb.auth.currentUser!.id).maybeSingle().then((r) { if (mounted) setState(() => p = r); });
   }
@@ -73,16 +78,16 @@ class _TelaMenuState extends State<TelaMenu> {
   @override
   Widget build(BuildContext context) {
     final minhas = <_Item>[
-      _Item(Icons.mail_outline, 'Meus Recados', () => _abrir(const TelaRecados()), chave: 'recados'),
-      _Item(Icons.people_outline, 'Meus Amigos', () => _abrir(const TelaAmigos()), chave: 'amigos'),
+      _Item(Icons.mail_outline, 'Meus Recados', () => _abrir(const TelaRecados()), chave: 'recados', mais: true),
+      _Item(Icons.people_outline, 'Meus Amigos', () => _abrir(const TelaAmigos()), chave: 'amigos', mais: true),
+      _Item(Icons.add_a_photo_outlined, '+ Atualizar Fotolog', () { Navigator.pop(context); pedidoCompor.value = 2; }),
       _Item(Icons.photo_camera_outlined, 'Meu Fotolog', () => _abrir(const TelaFotolog())),
-      _Item(Icons.add_a_photo_outlined, 'Atualizar Fotolog (postar foto)', () { Navigator.pop(context); pedidoCompor.value = 2; }),
-      _Item(Icons.lock_outline, 'Álbuns Privados', () => _abrir(const TelaMeusAlbuns()), chave: 'privado'),
-      _Item(Icons.event_outlined, 'Minha Agenda', () => _abrir(Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Eventos')), body: const Eventos()))),
-      _Item(Icons.rate_review_outlined, 'Meus Depoimentos', () => _abrir(const TelaDepoimentos()), chave: 'depoimentos'),
-      _Item(Icons.favorite_border, 'Minhas Paqueras', () => _abrir(const TelaPaqueras()), chave: 'paqueras'),
-      _Item(Icons.sticky_note_2_outlined, 'Minhas Anotações', () => _abrir(const TelaAnotacoes())),
-      _Item(Icons.star_outline, 'Avaliar Amigos', () => _abrir(const TelaAvaliar())),
+      _Item(Icons.person_add_alt_outlined, '+ Postar Foto de Rosto', () => _abrir(const TelaMeusAlbuns()), chave: 'privado'),
+      _Item(Icons.account_circle_outlined, 'Fotos de Rosto', () => _abrir(const TelaMeusAlbuns())),
+      _Item(Icons.event_outlined, 'Minha Agenda', () => _abrir(Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Eventos')), body: const Eventos(abaInicial: 'agenda')))),
+      _Item(Icons.rate_review_outlined, 'Meus Depoimentos', () => _abrir(const TelaDepoimentos()), chave: 'depoimentos', mais: true),
+      _Item(Icons.favorite_border, 'Minhas Paqueras', () => _abrir(const TelaPaqueras()), chave: 'paqueras', mais: true),
+      _Item(Icons.sticky_note_2_outlined, 'Minhas Anotações', () => _abrir(const TelaAnotacoes()), mais: true),
       _Item(Icons.mail_outline, 'Convidar Amigos', () => _abrir(const TelaConvites())),
     ];
     final ferramentas = <_Item>[
@@ -95,9 +100,7 @@ class _TelaMenuState extends State<TelaMenu> {
       _Item(Icons.groups_outlined, 'Círculos', () => _aba(4), chave: 'grupos'),
       _Item(Icons.event_outlined, 'Eventos', () => _abrir(Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Eventos')), body: const Eventos())), chave: 'eventos'),
       _Item(Icons.pin_drop_outlined, 'Fazer Check-in', () => _abrir(const TelaCheckin())),
-      _Item(Icons.star_half, 'Lugares para Avaliar', () => _abrir(const TelaLugares())),
       _Item(Icons.emoji_events_outlined, 'Ranking TOP CL', () => _abrir(const Ranking())),
-      _Item(Icons.search, 'Buscar Membros', () => _abrir(const TelaBusca())),
     ];
     final config = <_Item>[
       _Item(Icons.edit_outlined, 'Editar Meu Perfil', () => _abrir(const EditarPerfil())),
@@ -106,9 +109,9 @@ class _TelaMenuState extends State<TelaMenu> {
       _Item(Icons.shield_outlined, 'Privacidade e Segurança', () => _abrir(const TelaSeguranca())),
       _Item(Icons.smartphone, 'Aparelhos e Acessos', () => _abrir(const TelaSeguranca())),
       _Item(Icons.block, 'Perfis Bloqueados', () => _abrir(const TelaBloqueados())),
-      _Item(Icons.rule, 'Informativos (regras)', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/regras.html'), mode: LaunchMode.externalApplication)),
+      if (p != null && p!['tipo'] == 'casal') _Item(Icons.person_outline, 'Quem está usando: ${quem == 'ela' ? 'Ela' : quem == 'ele' ? 'Ele' : '—'}', () async { final r = await perguntarQuem(context); if (r != null && mounted) setState(() => quem = r); }),
+      _Item(Icons.rule, 'Informativos', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/regras.html'), mode: LaunchMode.externalApplication)),
       _Item(Icons.help_outline, 'Ajuda', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/suporte.html#faq'), mode: LaunchMode.externalApplication)),
-      if (p != null && p!['tipo'] != 'solteira') _Item(Icons.workspace_premium_outlined, 'Planos e Pagamento', () => _abrir(const TelaPlanos())),
       if (casas.isNotEmpty) _Item(Icons.storefront_outlined, 'Painel da casa (brindes)', () => _abrir(TelaPainelCasa(casaId: casas.length == 1 ? '${casas.first['id']}' : null))),
       _Item(Icons.support_agent, 'Falar com a Administração', () => _abrir(const TelaSuporte()), chave: 'suporte'),
     ];
@@ -141,21 +144,6 @@ class _TelaMenuState extends State<TelaMenu> {
               onTap: () => _abrir(const MeuPerfil()),
             ),
           ),
-          if (p != null && p!['tipo'] != 'solteira' && ass != null && ass!['admin'] != true && ass!['isento'] != true)
-            InkWell(
-              onTap: () => _abrir(const TelaPlanos()),
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: ass!['ativa'] == true ? ouro : erro), color: cartao),
-                child: Row(children: [
-                  Icon(Icons.workspace_premium_outlined, color: ass!['ativa'] == true ? ouro : erro),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(ass!['ativa'] == true ? 'Renovar assinatura · ${ass!['dias_restantes'] ?? ''} dias restantes' : 'Assinatura vencida · Renovar', style: const TextStyle(fontWeight: FontWeight.w700))),
-                  const Icon(Icons.chevron_right, color: suave),
-                ]),
-              ),
-            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
             child: Row(children: [
@@ -167,6 +155,24 @@ class _TelaMenuState extends State<TelaMenu> {
           Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 0), child: TextField(onChanged: (v) => setState(() => busca = v), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar ferramenta…'))),
           if (busca.isEmpty) ...[
             _cab('Configurações'),
+            if (p != null && p!['tipo'] != 'solteira' && ass != null)
+              InkWell(
+                onTap: () => _abrir(const TelaPlanos()),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: linha))),
+                  child: Row(children: [
+                    const Icon(Icons.workspace_premium_outlined, color: ouro, size: 22),
+                    const SizedBox(width: 14),
+                    const Expanded(child: Text('Pagamento', style: TextStyle(fontSize: 15))),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                      decoration: BoxDecoration(color: (ass!['admin'] == true || ass!['isento'] == true || ass!['ativa'] == true) ? ouro : erro, borderRadius: BorderRadius.circular(6)),
+                      child: Text(ass!['admin'] == true ? 'administração' : ass!['isento'] == true ? 'isento' : ass!['ativa'] == true ? '${ass!['dias_restantes'] ?? ''} dias restantes' : 'vencido', style: const TextStyle(color: Color(0xFF1B1408), fontWeight: FontWeight.w700, fontSize: 12)),
+                    ),
+                  ]),
+                ),
+              ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: linha))),
@@ -213,8 +219,9 @@ class _TelaMenuState extends State<TelaMenu> {
               ]),
             ),
           ],
-          if (m.isNotEmpty) _cab('Minhas coisas'),
-          for (final i in m) _linha(i),
+          if (m.isNotEmpty) _cab('Minhas Coisas'),
+          for (final i in m) if (!i.mais || maisAberto || busca.isNotEmpty) _linha(i),
+          if (busca.isEmpty && !maisAberto) TextButton(onPressed: () => setState(() => maisAberto = true), child: const Text('mostrar mais ferramentas…', style: TextStyle(color: suave))),
           if (f.isNotEmpty) _cab('Ferramentas'),
           for (final i in f) _linha(i),
           if (c.isNotEmpty) _cab('Configurações'),

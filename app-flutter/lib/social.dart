@@ -2,6 +2,9 @@
 import 'package:flutter/material.dart';
 import 'chat.dart';
 import 'comum.dart';
+import 'galeria.dart';
+import 'feed.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'avaliacao.dart';
 import 'albuns.dart';
 import 'campos.dart';
@@ -573,14 +576,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
                       crossAxisCount: 4, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 1.05,
                       children: [
                         _acao('✏️', 'Editar perfil', () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditarPerfil())); carregar(); }),
-                        _acao('🖼️', 'Trocar capa', trocarCapa),
-                        _acao('📷', 'Trocar foto', trocarFoto),
                         _acao('📸', 'Meu fotolog', () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaFotolog())); carregar(); }),
-                        _acao('🔐', 'Álbuns', () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaMeusAlbuns())); carregarNotif(); }),
-                        _acao('🔒', 'Segurança', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSeguranca()))),
-                        _acao('🚫', 'Bloqueados', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaBloqueados()))),
-                        _acao('✉️', 'Convidar', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaConvites()))),
-                        _acao('🛟', 'Suporte', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSuporte()))),
                       ],
                     ),
                   ],
@@ -615,9 +611,9 @@ class _PerfilMembroState extends State<PerfilMembro> {
           crossAxisCount: 3, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 1.9,
           children: [
             _cont('🤝', '${r['amigos'] ?? 0}', 'Amigos', () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaAmigos(perfil: widget.id)))),
-            _cont('👥', '${n['seguidores'] ?? 0}', 'Seguidores'),
+            _cont('👥', '${n['seguidores'] ?? 0}', 'Seguidores', meu ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSeguidores())) : null),
             _cont('💬', '${r['depoimentos'] ?? 0}', 'Depoimentos', () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaDepoimentos(perfil: widget.id)))),
-            _cont('➡️', '${n['seguindo'] ?? 0}', 'Seguindo'),
+            _cont('➡️', '${n['seguindo'] ?? 0}', 'Seguindo', meu ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSeguidores())) : null),
             _cont('📝', '${n['publicacoes'] ?? 0}', 'Publicações'),
             _cont('📷', '${fotos.length}', 'Fotos'),
           ],
@@ -688,11 +684,16 @@ class _PerfilMembroState extends State<PerfilMembro> {
                   physics: const NeverScrollableScrollPhysics(),
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 6, mainAxisSpacing: 6),
                   itemCount: fotos.length > 9 ? 9 : fotos.length,
-                  itemBuilder: (c, i) => GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaFotolog(id: widget.id))), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoProtegida(caminho: '${fotos[i]['caminho']}'))),
+                  itemBuilder: (c, i) => ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoProtegida(caminho: '${fotos[i]['caminho']}', aoAbrir: () => abrirGaleria(context, [for (final f in fotos) ItemGaleria('${f['caminho']}', dono: widget.id)], i))),
                 ),
         ),
-        if (meu) Padding(padding: const EdgeInsets.only(top: 16), child: OutlinedButton(onPressed: () { Navigator.of(context).popUntil((r) => r.isFirst); sb.auth.signOut(); }, child: const Text('Sair'))),
         if (fotos.length > 9) TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaFotolog(id: widget.id))), child: const Text('Ver todas as fotos', style: TextStyle(color: ouro))),
+        if (!meu) _Certificado(alvo: widget.id),
+        _titulo('Recados'),
+        _MuralInline(perfil: widget.id),
+        _titulo('Publicações'),
+        _PubsDe(autor: widget.id),
+        Padding(padding: const EdgeInsets.only(top: 12), child: Center(child: TextButton(onPressed: () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/regras.html'), mode: LaunchMode.externalApplication), child: const Text('Regras e privacidade', style: TextStyle(color: suave))))),
       ]),
     );
   }
@@ -730,7 +731,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
           if (t == null || t.length < 5) return;
           try { final m = await sb.rpc('postar_depoimento', params: {'p_para': widget.id, 'p_texto': t}); if (mounted) aviso(context, '$m'); } catch (e) { if (mounted) aviso(context, 'Não foi possível enviar.'); }
         }),
-        ListTile(leading: const Text('🗒'), title: const Text('Anotação (só você vê)'), onTap: () async {
+        ListTile(leading: const Text('🗒'), title: const Text('Anotação'), onTap: () async {
           Navigator.pop(c);
           final t = await _pedirTexto(context, 'Anotação sobre $nome', 'Só você vê', inicial: '${r['anotacao'] ?? ''}', ok: 'Salvar');
           if (t != null) rpc('salvar_anotacao', {'p_id': widget.id, 'p_texto': t}, 'Anotação salva ✓');
@@ -742,4 +743,131 @@ class _PerfilMembroState extends State<PerfilMembro> {
   }
 
   Widget _num(String v, String t) => Column(children: [Text(v, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: ouro)), Text(t, style: const TextStyle(color: suave, fontSize: 12))]);
+}
+
+
+// ---------------------------------------------------------------- blocos do perfil
+class _Certificado extends StatefulWidget {
+  final String alvo;
+  const _Certificado({required this.alvo});
+  @override
+  State<_Certificado> createState() => _CertificadoState();
+}
+
+class _CertificadoState extends State<_Certificado> {
+  Map<String, dynamic>? c;
+  bool busy = false;
+  @override
+  void initState() { super.initState(); carregar(); }
+  Future<void> carregar() async {
+    try {
+      final r = await sb.rpc('certificacao_info', params: {'p_alvo': widget.alvo});
+      if (r is List && r.isNotEmpty) c = Map<String, dynamic>.from(r.first as Map);
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+  @override
+  Widget build(BuildContext context) {
+    final d = c;
+    if (d == null) return const SizedBox.shrink();
+    final total = (d['total'] ?? 0) as int;
+    final posso = d['posso'] == true;
+    if (total == 0 && !posso) return const SizedBox.shrink();
+    final quem = (d['quem'] is List) ? List<String>.from((d['quem'] as List).map((e) => '$e')) : <String>[];
+    final eu = d['eu_certifiquei'] == true;
+    return Container(
+      width: double.infinity, margin: const EdgeInsets.only(top: 12), padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(total > 0 ? '✅ Certificado por $total membro${total == 1 ? '' : 's'}' : 'Ainda sem certificados', style: const TextStyle(color: ouro, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text(quem.isNotEmpty ? 'Por: ${quem.join(', ')}${total > quem.length ? ' e outros' : ''}' : 'Só amigos podem certificar um perfil.', style: const TextStyle(color: suave, fontSize: 13)),
+        if (posso) Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton(
+          onPressed: busy ? null : () async {
+            setState(() => busy = true);
+            try { await sb.rpc(eu ? 'remover_certificacao' : 'certificar_perfil', params: {'p_alvo': widget.alvo}); } catch (e) { if (mounted) aviso(context, 'Não foi possível concluir.'); }
+            busy = false;
+            carregar();
+          },
+          child: Text(eu ? 'Remover meu certificado' : '✅ Certificar este perfil (conheço, é real)'),
+        )),
+      ]),
+    );
+  }
+}
+
+class _MuralInline extends StatefulWidget {
+  final String perfil;
+  const _MuralInline({required this.perfil});
+  @override
+  State<_MuralInline> createState() => _MuralInlineState();
+}
+
+class _MuralInlineState extends State<_MuralInline> {
+  List<Map<String, dynamic>> itens = [];
+  final tx = TextEditingController();
+  bool enviando = false;
+  final eu = sb.auth.currentUser!.id;
+  @override
+  void initState() { super.initState(); carregar(); }
+  Future<void> carregar() async {
+    try { itens = await _lista('recados_do_perfil', {'p_perfil': widget.perfil, 'p_antes': null}); } catch (_) {}
+    if (mounted) setState(() {});
+  }
+  Future<void> enviar() async {
+    final t = tx.text.trim();
+    if (t.isEmpty) { aviso(context, 'Escreva o recado.'); return; }
+    setState(() => enviando = true);
+    try { await sb.from('recados').insert({'perfil': widget.perfil, 'autor': eu, 'texto': t}); tx.clear(); if (mounted) aviso(context, 'Recado enviado ✓'); }
+    catch (e) { if (mounted) aviso(context, '$e'.contains('Limite') ? 'Limite de recados atingido.' : 'Não foi possível enviar o recado.'); }
+    if (mounted) setState(() => enviando = false);
+    carregar();
+  }
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        TextField(controller: tx, maxLength: 500, minLines: 2, maxLines: 4, decoration: const InputDecoration(hintText: 'Deixe um recado no mural…')),
+        Align(alignment: Alignment.centerRight, child: ElevatedButton(onPressed: enviando ? null : enviar, child: const Text('Enviar'))),
+        if (itens.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Nenhum recado ainda.', style: TextStyle(color: suave))),
+        for (final r in itens.take(10))
+          Container(
+            width: double.infinity, margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(child: Text('${r['apelido'] ?? ''}', style: const TextStyle(color: ouro, fontWeight: FontWeight.w700))),
+                Text(tempo(r['criado_em'] as String?), style: const TextStyle(color: suave, fontSize: 12)),
+                if (r['posso_apagar'] == true) IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.delete_outline, size: 18, color: suave), onPressed: () async { try { await sb.from('recados').delete().eq('id', r['id']); } catch (_) {} carregar(); }),
+              ]),
+              Text('${r['texto'] ?? ''}'),
+            ]),
+          ),
+        if (itens.length > 10) TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaRecados(perfil: widget.perfil))), child: const Text('Ver todos os recados', style: TextStyle(color: ouro))),
+      ]);
+}
+
+class _PubsDe extends StatefulWidget {
+  final String autor;
+  const _PubsDe({required this.autor});
+  @override
+  State<_PubsDe> createState() => _PubsDeState();
+}
+
+class _PubsDeState extends State<_PubsDe> {
+  List<Map<String, dynamic>> itens = [];
+  bool carregando = true;
+  @override
+  void initState() { super.initState(); carregar(); }
+  Future<void> carregar() async {
+    try {
+      final r = await sb.rpc('feed', params: {'p_modo': 'autor', 'p_autor': widget.autor, 'p_antes': null, 'p_limite': 10});
+      itens = (r as List).cast<Map<String, dynamic>>();
+    } catch (_) {}
+    if (mounted) setState(() => carregando = false);
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (carregando) return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator(color: ouro)));
+    if (itens.isEmpty) return const Padding(padding: EdgeInsets.all(8), child: Text('Nenhuma publicação ainda.', style: TextStyle(color: suave)));
+    return Column(children: [for (final p in itens) Cartao(key: ValueKey(p['id']), p: p, aoMudar: carregar)]);
+  }
 }

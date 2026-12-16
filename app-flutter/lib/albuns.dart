@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'comum.dart';
+import 'galeria.dart';
 import 'postar.dart';
 import 'social.dart';
 
@@ -135,7 +136,7 @@ class _TelaMeusAlbunsState extends State<TelaMeusAlbuns> {
                       itemBuilder: (c, i) {
                         final l = fotos[(a['id'] as num).toInt()] ?? [];
                         if (i == l.length) return InkWell(onTap: () => addFoto((a['id'] as num).toInt()), child: Container(decoration: BoxDecoration(color: cartao2, borderRadius: BorderRadius.circular(8), border: Border.all(color: linha)), child: const Icon(Icons.add_a_photo_outlined, color: ouro)));
-                        return GestureDetector(onLongPress: () => fotoOpc(l[i]), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoProtegida(caminho: '${l[i]['caminho']}')));
+                        return GestureDetector(onLongPress: () => fotoOpc(l[i]), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoProtegida(caminho: '${l[i]['caminho']}', aoAbrir: () => abrirGaleria(context, [for (final g in l) ItemGaleria('${g['caminho']}')], i))));
                       },
                     ),
                     const Text('Segure uma foto para apagar.', style: TextStyle(color: suave, fontSize: 11)),
@@ -235,7 +236,7 @@ class _AlbunsDeState extends State<AlbunsDe> {
                   shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 6, mainAxisSpacing: 6),
                   itemCount: (conteudo[(a['id'] as num).toInt()] ?? []).length,
-                  itemBuilder: (c, i) => ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoProtegida(caminho: '${conteudo[(a['id'] as num).toInt()]![i]['caminho']}')),
+                  itemBuilder: (c, i) => ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoProtegida(caminho: '${conteudo[(a['id'] as num).toInt()]![i]['caminho']}', aoAbrir: () => abrirGaleria(context, [for (final g in conteudo[(a['id'] as num).toInt()]!) ItemGaleria('${g['caminho']}')], i))),
                 )
               else ...[
                 GridView.builder(

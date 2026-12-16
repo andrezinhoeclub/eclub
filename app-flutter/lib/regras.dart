@@ -52,7 +52,7 @@ class _RegrasState extends State<Regras> with WidgetsBindingObserver {
       final e = _linha(await sb.rpc('estado_sessao'));
       if (e != null) {
         if (e['valida'] == false) { await sb.auth.signOut(); return; }
-        if (e['tipo'] == 'casal' && (e['quem'] == null || '${e['quem']}'.isEmpty)) await perguntarQuem();
+        if (e['tipo'] == 'casal' && (e['quem'] == null || '${e['quem']}'.isEmpty)) await perguntarQuemAqui();
       }
     } catch (_) {}
     _sessao = Timer.periodic(const Duration(seconds: 60), (_) => _conferirSessao());
@@ -86,31 +86,11 @@ class _RegrasState extends State<Regras> with WidgetsBindingObserver {
     _ping = Timer.periodic(const Duration(seconds: 20), (_) { if (gratis && !acabou) _uso(); });
   }
 
-  Future<void> perguntarQuem() async {
+  Future<void> perguntarQuemAqui() async {
     if (!mounted || perguntando) return;
     perguntando = true;
-    final q = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (c) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          backgroundColor: cartao,
-          title: const Text('QUEM ESTÁ USANDO?', style: TextStyle(color: ouro, fontWeight: FontWeight.w800)),
-          content: const Text('Informe quem está usando o app neste aparelho. Cada um de vocês pode ficar conectado em 1 aparelho ao mesmo tempo.\n\nNão alterne o mesmo aparelho entre os dois: se o Ele entrar num celular novo, o celular antigo do Ele é desconectado (o da Ela continua).', style: TextStyle(color: suave, fontSize: 13.5)),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, 'ele'), child: const Text('👨  Sou o Ele')),
-            TextButton(onPressed: () => Navigator.pop(c, 'ela'), child: const Text('👩  Sou a Ela')),
-          ],
-        ),
-      ),
-    );
+    await perguntarQuem(context, obrigatorio: true);
     perguntando = false;
-    if (q == null) return;
-    try {
-      final n = await sb.rpc('definir_quem', params: {'p_quem': q});
-      if (mounted && n is num && n > 0) aviso(context, 'O aparelho antigo ${q == 'ele' ? 'do Ele' : 'da Ela'} foi desconectado.');
-    } catch (_) { if (mounted) aviso(context, 'Não foi possível salvar. Tente de novo.'); }
   }
 
   String get _mmss => '${restante ~/ 60}:${(restante % 60).toString().padLeft(2, '0')}';
@@ -168,4 +148,30 @@ class _RegrasState extends State<Regras> with WidgetsBindingObserver {
         ),
     ]);
   }
+}
+
+/// "Quem está usando?" (casal). Devolve 'ele' ou 'ela'.
+Future<String?> perguntarQuem(BuildContext context, {bool obrigatorio = false}) async {
+  final q = await showDialog<String>(
+    context: context,
+    barrierDismissible: !obrigatorio,
+    builder: (c) => PopScope(
+      canPop: !obrigatorio,
+      child: AlertDialog(
+        backgroundColor: cartao,
+        title: const Text('QUEM ESTÁ USANDO?', style: TextStyle(color: ouro, fontWeight: FontWeight.w800)),
+        content: const Text('Informe quem está usando o app neste aparelho. Cada um de vocês pode ficar conectado em 1 aparelho ao mesmo tempo.\n\nSe o Ele entrar num celular novo, o celular antigo do Ele é desconectado (o da Ela continua).', style: TextStyle(color: suave, fontSize: 13.5)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, 'ele'), child: const Text('👨  Sou o Ele')),
+          TextButton(onPressed: () => Navigator.pop(c, 'ela'), child: const Text('👩  Sou a Ela')),
+        ],
+      ),
+    ),
+  );
+  if (q == null) return null;
+  try {
+    final n = await sb.rpc('definir_quem', params: {'p_quem': q});
+    if (context.mounted && n is num && n > 0) aviso(context, 'O aparelho antigo ${q == 'ele' ? 'do Ele' : 'da Ela'} foi desconectado.');
+  } catch (_) { if (context.mounted) aviso(context, 'Não foi possível salvar. Tente de novo.'); return null; }
+  return q;
 }
