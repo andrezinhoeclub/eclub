@@ -1,6 +1,7 @@
 // Eventos nativos: agenda, minha agenda, anteriores, criados por mim; detalhe com "Eu vou", conversa e confirmados.
 import 'package:flutter/material.dart';
 import 'comum.dart';
+import 'lugares.dart' show TelaLugares;
 
 Future<List<Map<String, dynamic>>> _rows(String nome, Map<String, dynamic> p) async {
   final r = await sb.rpc(nome, params: p);
@@ -23,64 +24,185 @@ class Eventos extends StatefulWidget {
   State<Eventos> createState() => _EventosState();
 }
 
+const _ufs = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+const _mesesCurtos = ['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
+const _diasLongos = ['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+const _diasCurtos = ['DOM','SEG','TER','QUA','QUI','SEX','SÁB'];
+
 class _EventosState extends State<Eventos> {
-  String aba = 'proximos';
+  String aba = 'proximos', uf = '';
   List<Map<String, dynamic>> itens = [];
   bool carregando = true;
   String? erro;
-  static const abas = {'proximos': 'Próximos', 'agenda': 'Minha agenda', 'anteriores': 'Anteriores', 'meus': 'Criados por mim'};
 
   @override
-  void initState() { super.initState(); carregar(); }
+  void initState() {
+    super.initState();
+    sb.from('perfis').select('uf').eq('id', sb.auth.currentUser!.id).maybeSingle().then((r) { if (mounted) { uf = '${r?['uf'] ?? ''}'; carregar(); } }, onError: (_) => carregar());
+  }
 
   Future<void> carregar() async {
     setState(() { carregando = true; erro = null; });
-    try { itens = await _rows('lista_eventos', {'p_modo': aba, 'p_uf': null}); }
+    try { itens = await _rows('lista_eventos', {'p_modo': aba, 'p_uf': (uf.isEmpty || aba == 'agenda' || aba == 'meus') ? null : uf}); }
     catch (_) { erro = 'Não foi possível carregar os eventos.'; }
     if (mounted) setState(() => carregando = false);
   }
 
+  String _hora(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}h';
+  bool _mesmoDia(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+
+  String _rotulo(DateTime d) {
+    final h = DateTime.now();
+    if (_mesmoDia(d, h)) return 'HOJE';
+    if (_mesmoDia(d, h.add(const Duration(days: 1)))) return 'AMANHÃ';
+    return _diasCurtos[d.weekday % 7];
+  }
+
+  String _quandoTxt(Map<String, dynamic> e) {
+    final d = DateTime.tryParse('${e['inicio']}')?.toLocal();
+    if (d == null) return '';
+    if (e['tipo'] == 'viagem') {
+      final v = DateTime.tryParse('${e['fim']}')?.toLocal();
+      String f(DateTime x) => '${x.day.toString().padLeft(2, '0')}/${x.month.toString().padLeft(2, '0')}/${x.year}';
+      return 'Ida ${f(d)}${v != null ? ' · volta ${f(v)}' : ''}';
+    }
+    final dia = _diasLongos[d.weekday % 7];
+    return '${_mesmoDia(d, DateTime.now()) ? 'Hoje, $dia' : dia[0].toUpperCase() + dia.substring(1)}, a partir das ${_hora(d)}';
+  }
+
+  Widget _selo(String t, {Color cor = const Color(0xFF868E96), bool leve = false}) => Container(
+        padding: EdgeInsets.symmetric(horizontal: leve ? 2 : 8, vertical: 3),
+        decoration: BoxDecoration(color: leve ? null : cor, borderRadius: BorderRadius.circular(5)),
+        child: Text(t, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: leve ? suave : Colors.white)),
+      );
+
+  Widget _card(Map<String, dynamic> e, {bool destaque = false}) {
+    final capa = _capa(e['capa']);
+    final d = DateTime.tryParse('${e['inicio']}')?.toLocal();
+    final tipo = '${e['tipo']}';
+    final ic = tipo == 'viagem' ? '✈️ ' : tipo == 'agenda' ? '📍 ' : '';
+    final onde = [e['endereco'], (e['cidade'] != null && '${e['cidade']}'.isNotEmpty) ? '${e['cidade']}${e['uf'] != null ? ' - ${e['uf']}' : ''}' : null].where((x) => x != null && '$x'.isNotEmpty).join(' · ');
+    final conf = (e['confirmados'] as num?)?.toInt() ?? 0, msg = (e['mensagens'] as num?)?.toInt() ?? 0;
+    final futuro = (DateTime.tryParse('${e['fim'] ?? ''}')?.toLocal() ?? (d ?? DateTime.now()).add(const Duration(hours: 8))).isAfter(DateTime.now());
+    return InkWell(
+      onTap: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => TelaEvento(id: (e['id'] as num).toInt()))); carregar(); },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(color: destaque ? const Color(0xFF211B10) : cartao, border: destaque ? const Border(top: BorderSide(color: ouro, width: 3)) : null),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (destaque) const Padding(padding: EdgeInsets.fromLTRB(14, 10, 14, 0), child: Text('DESTAQUE DA SEMANA!', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: ouro))),
+          if (capa != null) ConstrainedBox(constraints: const BoxConstraints(maxHeight: 220), child: SizedBox(width: double.infinity, child: Image.network(capa, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()))),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (d != null)
+                SizedBox(width: 52, child: Column(children: [
+                  Text(_rotulo(d), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: ouro)),
+                  Text('${d.day}', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+                  Text(_mesesCurtos[d.month - 1], style: const TextStyle(fontSize: 11, color: suave)),
+                ])),
+              const SizedBox(width: 10),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_quandoTxt(e), style: const TextStyle(color: ouro, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                Text('$ic${e['titulo']}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                if (e['chamada'] != null && '${e['chamada']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text('${e['chamada']}', style: const TextStyle(color: suave, fontSize: 13))),
+                if (e['local'] != null && '${e['local']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text('${e['local']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
+                if (onde.isNotEmpty) Text(onde, style: const TextStyle(color: suave, fontSize: 12.5)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 5, runSpacing: 5, children: [
+                  if (e['meu_status'] == 'confirmado') _selo('♥ Eu Vou', cor: const Color(0xFFC77700)),
+                  if (e['meu_status'] == 'pendente') _selo('⏳ Pendente', cor: const Color(0xFFF08C00)),
+                  if (e['lista'] == 'fechada') _selo('Lista Confiável', cor: const Color(0xFF2F9E44)),
+                  if (e['lista'] == 'secreta') _selo('🔒 Secreto', cor: const Color(0xFF495057)),
+                  _selo('$conf ${conf == 1 ? 'Confirmado' : 'Confirmados'}'),
+                  _selo('💬 $msg ${msg == 1 ? 'Mensagem' : 'Mensagens'}', leve: true),
+                ]),
+                if (e['meu_status'] == null && futuro && tipo == 'evento' && e['lista'] != 'secreta')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(shape: const StadiumBorder(), side: const BorderSide(color: ouro), foregroundColor: ouro, visualDensity: VisualDensity.compact),
+                      onPressed: () async {
+                        try {
+                          final r = await sb.rpc('participar_evento', params: {'p_evento': (e['id'] as num).toInt()});
+                          if (mounted) aviso(context, r == 'pendente' ? 'Pedido enviado! O organizador vai aprovar.' : 'Presença confirmada ✓ Está na sua agenda.');
+                        } catch (_) { if (mounted) aviso(context, 'Não foi possível confirmar agora.'); }
+                        carregar();
+                      },
+                      child: Text(e['lista'] == 'fechada' ? '♥ Pedir para ir' : '♥ Eu vou'),
+                    ),
+                  ),
+              ])),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _atalho(String t, VoidCallback f) => InkWell(
+        onTap: f,
+        child: Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 1), padding: const EdgeInsets.all(14), color: cartao, child: Text(t, style: const TextStyle(fontWeight: FontWeight.w500))),
+      );
+
   @override
-  Widget build(BuildContext context) => Column(children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+  Widget build(BuildContext context) {
+    const abas = [('proximos', 'Próximos'), ('agenda', 'Agenda'), ('meus', 'Criados'), ('anteriores', 'Anteriores')];
+    final titulo = aba == 'agenda' ? '📅 Minha Agenda' : aba == 'meus' ? '✏️ Criados por mim' : '📅 Agenda';
+    final temDestaque = aba == 'proximos' && itens.isNotEmpty && itens.first['destaque'] == true;
+    final resto = temDestaque ? itens.sublist(1) : itens;
+    final vazio = aba == 'agenda' ? 'Sua agenda está vazia. Confirme presença em um evento.' : aba == 'meus' ? 'Você ainda não criou nenhum evento.' : aba == 'anteriores' ? 'Nenhum evento anterior.' : 'Nenhum evento marcado${uf.isNotEmpty ? ' neste estado' : ''}.';
+    return RefreshIndicator(
+      color: ouro,
+      onRefresh: carregar,
+      child: ListView(padding: const EdgeInsets.only(bottom: 30), children: [
+        _atalho('📅 Minha Agenda', () { aba = 'agenda'; carregar(); }),
+        _atalho('📍 Lugares para Avaliar', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaLugares()))),
+        Container(
+          margin: const EdgeInsets.only(top: 8, bottom: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          color: cartao,
           child: Row(children: [
-            for (final a in abas.entries)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(label: Text(a.value), selected: aba == a.key, onSelected: (_) { aba = a.key; carregar(); }, selectedColor: const Color(0x33D6B26E), backgroundColor: cartao, labelStyle: TextStyle(color: aba == a.key ? ouro : suave, fontSize: 12)),
+            Expanded(child: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+            if (aba != 'agenda' && aba != 'meus')
+              DropdownButton<String>(
+                value: uf, underline: const SizedBox(), dropdownColor: cartao, style: const TextStyle(color: ouro, fontWeight: FontWeight.w600),
+                items: [const DropdownMenuItem(value: '', child: Text('Todos os estados')), for (final u in _ufs) DropdownMenuItem(value: u, child: Text(u))],
+                onChanged: (v) { uf = v ?? ''; carregar(); },
               ),
           ]),
         ),
-        Expanded(
-          child: carregando
-              ? const Center(child: CircularProgressIndicator(color: ouro))
-              : erro != null
-                  ? Center(child: Text(erro!, style: const TextStyle(color: suave)))
-                  : RefreshIndicator(
-                      color: ouro,
-                      onRefresh: carregar,
-                      child: itens.isEmpty
-                          ? ListView(children: const [Padding(padding: EdgeInsets.all(40), child: Text('Nenhum evento aqui.', textAlign: TextAlign.center, style: TextStyle(color: suave)))])
-                          : ListView.separated(
-                              itemCount: itens.length,
-                              separatorBuilder: (_, __) => const Divider(height: 1, color: linha),
-                              itemBuilder: (c, i) {
-                                final e = itens[i];
-                                final capa = _capa(e['capa']);
-                                return ListTile(
-                                  leading: capa == null ? const SizedBox(width: 56, child: Icon(Icons.event, color: ouro)) : ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(capa, width: 56, height: 56, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 56, child: Icon(Icons.event, color: ouro)))),
-                                  title: Text('${e['titulo']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-                                  subtitle: Text('${_quando(e['inicio'])}\n${[e['local'], e['cidade']].where((x) => x != null && '$x'.isNotEmpty).join(' · ')}\n${e['confirmados'] ?? 0} confirmado(s)${e['meu_status'] == 'confirmado' ? ' · ♥ Eu vou' : e['meu_status'] == 'pendente' ? ' · ⏳ pendente' : ''}', style: const TextStyle(color: suave, fontSize: 12)),
-                                  isThreeLine: true,
-                                  onTap: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => TelaEvento(id: (e['id'] as num).toInt()))); carregar(); },
-                                );
-                              },
-                            ),
-                    ),
+        Container(
+          color: cartao,
+          child: Row(children: [
+            for (final a in abas)
+              Expanded(child: InkWell(
+                onTap: () { aba = a.$1; carregar(); },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: aba == a.$1 ? ouro : Colors.transparent, width: 2))),
+                  child: Text(a.$2, textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: aba == a.$1 ? ouro : suave)),
+                ),
+              )),
+          ]),
         ),
-      ]);
+        const SizedBox(height: 8),
+        if (carregando) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: ouro)))
+        else if (erro != null) Padding(padding: const EdgeInsets.all(30), child: Text(erro!, textAlign: TextAlign.center, style: const TextStyle(color: suave)))
+        else ...[
+          if (temDestaque) _card(itens.first, destaque: true),
+          if (aba == 'proximos' && resto.isNotEmpty) const Padding(padding: EdgeInsets.fromLTRB(14, 4, 14, 8), child: Text('Próximos eventos', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800, color: ouro))),
+          for (final e in resto) _card(e),
+          if (itens.isEmpty) Container(margin: const EdgeInsets.symmetric(vertical: 10), padding: const EdgeInsets.all(18), color: cartao, child: Text(vazio, textAlign: TextAlign.center, style: const TextStyle(color: suave))),
+        ],
+        Container(
+          margin: const EdgeInsets.fromLTRB(0, 10, 0, 0), padding: const EdgeInsets.all(14), color: cartao,
+          child: const Text('ATENÇÃO! As informações dos eventos são de responsabilidade dos organizadores. Se tiver problema com algum evento, denuncie à administração com todos os detalhes.', textAlign: TextAlign.center, style: TextStyle(color: suave, fontSize: 12.5, height: 1.5)),
+        ),
+      ]),
+    );
+  }
 }
 
 class TelaEvento extends StatefulWidget {

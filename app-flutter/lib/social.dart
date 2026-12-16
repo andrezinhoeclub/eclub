@@ -65,7 +65,11 @@ class _ListaAbas extends StatefulWidget {
   final Widget Function(BuildContext, String aba, Map<String, dynamic> p, VoidCallback recarregar) item;
   final String vazio;
   final String? aviso;
-  const _ListaAbas({required this.titulo, required this.abas, required this.carregar, required this.item, this.vazio = 'Ninguém por aqui.', this.aviso});
+  final bool filtros; // Estado + Tipo (como no site)
+  final Future<List<Map<String, dynamic>>> Function(String aba, String? tipo, String? uf)? carregarF;
+  final Future<Map<String, dynamic>> Function()? contagens; // números nas abas e no topo
+  final Widget Function(BuildContext, Map<String, dynamic> cont)? topo;
+  const _ListaAbas({required this.titulo, required this.abas, required this.carregar, required this.item, this.vazio = 'Ninguém por aqui.', this.aviso, this.filtros = false, this.carregarF, this.contagens, this.topo});
   @override
   State<_ListaAbas> createState() => _ListaAbasState();
 }
@@ -73,6 +77,8 @@ class _ListaAbas extends StatefulWidget {
 class _ListaAbasState extends State<_ListaAbas> {
   late String aba = widget.abas.first[0];
   List<Map<String, dynamic>> itens = [];
+  Map<String, dynamic> cont = {};
+  String uf = '', tipo = '';
   bool carregando = true, falhou = false;
 
   @override
@@ -80,8 +86,16 @@ class _ListaAbasState extends State<_ListaAbas> {
 
   Future<void> recarregar() async {
     setState(() { carregando = true; falhou = false; });
-    try { itens = await widget.carregar(aba); } catch (_) { itens = []; falhou = true; }
+    try {
+      if (widget.contagens != null) { try { cont = await widget.contagens!(); } catch (_) {} }
+      itens = widget.carregarF != null ? await widget.carregarF!(aba, tipo.isEmpty ? null : tipo, uf.isEmpty ? null : uf) : await widget.carregar(aba);
+    } catch (_) { itens = []; falhou = true; }
     if (mounted) setState(() => carregando = false);
+  }
+
+  String _rot(List<String> a) {
+    final n = cont[a.length > 2 ? a[2] : a[0]];
+    return n == null ? a[1] : '${a[1]} ($n)';
   }
 
   @override
@@ -93,10 +107,28 @@ class _ListaAbasState extends State<_ListaAbas> {
               height: 52,
               child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8), children: [
                 for (final a in widget.abas)
-                  Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text(a[1]), selected: aba == a[0], selectedColor: ouro, labelStyle: TextStyle(color: aba == a[0] ? const Color(0xFF1B1408) : texto), onSelected: (_) { aba = a[0]; recarregar(); })),
+                  Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text(_rot(a)), selected: aba == a[0], selectedColor: ouro, labelStyle: TextStyle(color: aba == a[0] ? const Color(0xFF1B1408) : texto), onSelected: (_) { aba = a[0]; recarregar(); })),
               ]),
             ),
-          if (widget.aviso != null) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 6), child: Text(widget.aviso!, style: const TextStyle(color: suave, fontSize: 12))),
+          if (widget.filtros)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              child: Row(children: [
+                Expanded(child: DropdownButtonFormField<String>(
+                  value: uf, isExpanded: true, dropdownColor: cartao, decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                  items: [const DropdownMenuItem(value: '', child: Text('de todos os estados')), for (final u in const ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO']) DropdownMenuItem(value: u, child: Text(u))],
+                  onChanged: (v) { uf = v ?? ''; recarregar(); },
+                )),
+                const SizedBox(width: 8),
+                Expanded(child: DropdownButtonFormField<String>(
+                  value: tipo, isExpanded: true, dropdownColor: cartao, decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                  items: const [DropdownMenuItem(value: '', child: Text('Todos')), DropdownMenuItem(value: 'casal', child: Text('Casais')), DropdownMenuItem(value: 'solteiro', child: Text('Homens')), DropdownMenuItem(value: 'solteira', child: Text('Mulheres'))],
+                  onChanged: (v) { tipo = v ?? ''; recarregar(); },
+                )),
+              ]),
+            ),
+          if (widget.topo != null) widget.topo!(context, cont),
+          if (widget.aviso != null && widget.topo == null) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 6), child: Text(widget.aviso!, style: const TextStyle(color: suave, fontSize: 12))),
           Expanded(
             child: carregando
                 ? const Center(child: CircularProgressIndicator(color: ouro))
@@ -114,11 +146,23 @@ class TelaAmigos extends StatelessWidget {
   const TelaAmigos({super.key, this.perfil});
   @override
   Widget build(BuildContext context) => _ListaAbas(
-        titulo: perfil == null ? 'Meus amigos' : 'Amigos',
-        abas: const [['todos', 'Todos'], ['pedidos', 'Pedidos'], ['intimos', '🔥 Íntimos'], ['reais', 'Reais'], ['virtuais', 'Virtuais'], ['conflitos', 'Conflitos'], ['verificados', '📍 Verificados'], ['enviados', 'Enviados']],
-        aviso: 'Amigo Real é quem você conhece pessoalmente. Marcar como Real quem você nunca encontrou pode tirar você da comunidade.',
+        titulo: perfil == null ? 'Lista de Amigos' : 'Amigos',
+        abas: perfil == null
+            ? const [['todos', 'Todos os Amigos', 'total'], ['verificados', '📍 Verificados'], ['intimos', '🔥 Íntimos'], ['reais', 'Reais'], ['virtuais', 'Virtuais'], ['conflitos', 'Conflitos'], ['pedidos', '📩 Pedidos'], ['enviados', 'Enviados']]
+            : const [['reais', 'Amigos Reais'], ['verificados', 'Verificados por GPS'], ['comum', 'Em comum'], ['todos', 'Todos']],
+        filtros: true,
+        contagens: perfil == null ? () async { final r = await sb.rpc('contagem_amigos'); final l = (r is List && r.isNotEmpty) ? r.first : r; return l is Map ? Map<String, dynamic>.from(l) : <String, dynamic>{}; } : null,
+        topo: perfil == null ? (ctx, n) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              InkWell(
+                onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const TelaAvaliar())),
+                child: Container(width: double.infinity, margin: const EdgeInsets.fromLTRB(12, 0, 12, 6), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(8)), child: const Text('⭐ Amigos para Avaliar ›', style: TextStyle(fontWeight: FontWeight.w600))),
+              ),
+              Container(width: double.infinity, margin: const EdgeInsets.fromLTRB(12, 0, 12, 6), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(8)), child: Text('Estatísticas: ${n['total'] ?? 0} amigos · ${n['reais'] ?? 0} Reais · ${n['virtuais'] ?? 0} Virtuais · ${n['conflitos'] ?? 0} Conflitos', style: const TextStyle(color: suave, fontSize: 12.5))),
+              Container(width: double.infinity, margin: const EdgeInsets.fromLTRB(12, 0, 12, 6), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(8)), child: const Text('⚠️ Amigo Real é quem você conhece pessoalmente. Adicionar um perfil como Amigo Real sem conhecê-lo pessoalmente é fraude e pode tirar você da comunidade. Íntimo é quem você já se relacionou intimamente — só você sabe quem marcou. Conflito: um disse Real e o outro Virtual.', style: TextStyle(color: suave, fontSize: 12, height: 1.4))),
+            ]) : null,
         vazio: 'Ninguém por aqui.',
         carregar: (aba) => _lista('lista_amigos', {'p_dono': perfil, 'p_filtro': aba, 'p_tipo': null, 'p_uf': null}),
+        carregarF: (aba, tipo, uf) => _lista('lista_amigos', {'p_dono': perfil, 'p_filtro': aba, 'p_tipo': tipo, 'p_uf': uf}),
         item: (c, aba, p, rec) {
           final tipo = {'real': 'Real', 'virtual': 'Virtual', 'conflito': 'Conflito'}['${p['tipo_amizade']}'] ?? '';
           final sub = aba == 'pedidos'
@@ -146,9 +190,11 @@ class TelaSeguidores extends StatelessWidget {
   const TelaSeguidores({super.key});
   @override
   Widget build(BuildContext context) => _ListaAbas(
-        titulo: 'Seguidores',
-        abas: const [['me_seguem', 'Me seguem'], ['eu_sigo', 'Eu sigo']],
+        titulo: 'Lista de Seguidores',
+        abas: const [['me_seguem', 'Me Seguem'], ['eu_sigo', 'Eu Sigo']],
+        filtros: true,
         carregar: (aba) => _lista('lista_seguidores', {'p_dono': null, 'p_modo': aba, 'p_tipo': null, 'p_uf': null}),
+        carregarF: (aba, tipo, uf) => _lista('lista_seguidores', {'p_dono': null, 'p_modo': aba, 'p_tipo': tipo, 'p_uf': uf}),
         item: (c, aba, p, rec) => _Pessoa(p: p, sub: '${p['online'] == true ? '🟢 online · ' : ''}${p['cidade'] ?? ''} · desde ${_data(p['desde'])}'),
       );
 }

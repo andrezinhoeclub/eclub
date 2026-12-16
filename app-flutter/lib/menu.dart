@@ -40,11 +40,13 @@ class _TelaMenuState extends State<TelaMenu> {
   Map<String, dynamic>? p;
   String busca = '';
   List<Map<String, dynamic>> casas = [];
+  Map<String, dynamic>? ass;
 
   @override
   void initState() {
     super.initState();
     sb.rpc('minhas_casas').then((r) { if (mounted && r is List && r.isNotEmpty) setState(() => casas = r.map((e) => Map<String, dynamic>.from(e as Map)).toList()); }, onError: (_) {});
+    sb.rpc('minha_assinatura').then((r) { final l = (r is List && r.isNotEmpty) ? r.first : r; if (mounted && l is Map) setState(() => ass = Map<String, dynamic>.from(l)); }, onError: (_) {});
     sb.from('perfis').select('apelido, cidade, uf, foto_perfil, tipo').eq('id', sb.auth.currentUser!.id).maybeSingle().then((r) { if (mounted) setState(() => p = r); });
   }
 
@@ -139,6 +141,21 @@ class _TelaMenuState extends State<TelaMenu> {
               onTap: () => _abrir(const MeuPerfil()),
             ),
           ),
+          if (p != null && p!['tipo'] != 'solteira' && ass != null && ass!['admin'] != true && ass!['isento'] != true)
+            InkWell(
+              onTap: () => _abrir(const TelaPlanos()),
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: ass!['ativa'] == true ? ouro : erro), color: cartao),
+                child: Row(children: [
+                  Icon(Icons.workspace_premium_outlined, color: ass!['ativa'] == true ? ouro : erro),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(ass!['ativa'] == true ? 'Renovar assinatura · ${ass!['dias_restantes'] ?? ''} dias restantes' : 'Assinatura vencida · Renovar', style: const TextStyle(fontWeight: FontWeight.w700))),
+                  const Icon(Icons.chevron_right, color: suave),
+                ]),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
             child: Row(children: [

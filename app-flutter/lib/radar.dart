@@ -83,7 +83,7 @@ class _RadarState extends State<Radar> {
       builder: (c) => AlertDialog(
         backgroundColor: cartao,
         title: const Text('Ligar o Radar'),
-        content: const Text('Sua localização aproximada fica visível como distância (km) para outros membros enquanto o Radar estiver ligado. Você pode ficar invisível ou desligar quando quiser, e sua localização é apagada ao desligar.'),
+        content: const Text('Sua localização aproximada fica visível como distância (km) para outros membros enquanto o Radar estiver ligado.'),
         actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Agora não')), TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Ligar'))],
       ),
     );
@@ -164,10 +164,6 @@ class _RadarState extends State<Radar> {
             itemBuilder: (_, i) => _Pessoa(p: gente[i]),
           ),
         const SizedBox(height: 10),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          TextButton(onPressed: alternarInvisivel, child: Text(invisivel ? 'Voltar a aparecer' : '👻 Ficar invisível', style: const TextStyle(color: suave))),
-          TextButton(onPressed: desligar, child: const Text('Desligar Radar', style: TextStyle(color: suave))),
-        ]),
       ]),
     );
   }

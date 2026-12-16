@@ -1,4 +1,5 @@
 // Peças usadas por várias telas: cores, fotos protegidas (desfocadas) e utilidades.
+import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -54,13 +55,19 @@ class FotoProtegida extends StatefulWidget {
 }
 
 class _FotoProtegidaState extends State<FotoProtegida> {
-  String? url;
+  String? url, marca;
   int toques = 0; // loja: 2 toques para revelar
 
   @override
   void initState() {
     super.initState();
     linksFotos([widget.caminho]).then((m) { if (mounted) setState(() => url = m[widget.caminho]); });
+    // Marca d'água do DONO da foto (nº + apelido), igual ao site/APK. Miniaturas pequenas ficam sem.
+    final dono = widget.caminho.split('/').first;
+    final pequena = widget.altura != null && widget.altura! <= 120;
+    if (!pequena && RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(dono)) {
+      marcaDe(dono).then((t) { if (mounted && t.isNotEmpty) setState(() => marca = t); });
+    }
   }
 
   @override
@@ -69,8 +76,9 @@ class _FotoProtegidaState extends State<FotoProtegida> {
   Widget _corpo(BuildContext context) {
     if (url == null) return Container(height: widget.altura, color: cartao2);
     final revelada = widget.nitida || toques >= 2 || !discreta.value;
-    final img = Image.network(url!, fit: widget.fit, height: widget.altura, width: double.infinity,
+    final base = Image.network(url!, fit: widget.fit, height: widget.altura, width: double.infinity,
         errorBuilder: (_, __, ___) => Container(height: widget.altura, color: cartao2));
+    final img = marca == null ? base : Stack(children: [base, Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _MarcaPainter(marca!))))]);
     if (revelada) return img;
     return GestureDetector(
       onTap: () => setState(() => toques++),
@@ -125,3 +133,39 @@ Future<bool?> confirmarBloqueio(BuildContext context, String nome) => showDialog
         ],
       ),
     );
+
+final Map<String, Future<String>> _marcas = {};
+Future<String> marcaDe(String id) => _marcas.putIfAbsent(id, () async {
+      try {
+        final r = await sb.from('perfis_publicos').select('numero, apelido').eq('id', id).maybeSingle();
+        if (r == null) return '';
+        return 'nº ${r['numero']} · ${r['apelido']}';
+      } catch (_) { return ''; }
+    });
+
+/// Marca d'água repetida na diagonal (mesmo desenho do site).
+class _MarcaPainter extends CustomPainter {
+  final String texto;
+  _MarcaPainter(this.texto);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fonte = (size.width / 26).clamp(11.0, 40.0);
+    final tp = TextPainter(
+      text: TextSpan(text: texto, style: TextStyle(fontSize: fonte, fontWeight: FontWeight.w600, color: const Color(0x38FFFFFF), shadows: const [Shadow(color: Color(0x30000000), blurRadius: 1)])),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final passoX = tp.width + fonte * 3, passoY = fonte * 4;
+    final lim = math.sqrt(size.width * size.width + size.height * size.height);
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.rotate(-math.pi / 6);
+    var linha = 0;
+    for (double y = -lim; y < lim; y += passoY, linha++) {
+      for (double x = -lim + (linha.isOdd ? passoX / 2 : 0); x < lim; x += passoX) { tp.paint(canvas, Offset(x, y)); }
+    }
+    canvas.restore();
+  }
+  @override
+  bool shouldRepaint(_MarcaPainter o) => o.texto != texto;
+}
