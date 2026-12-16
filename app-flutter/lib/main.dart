@@ -164,6 +164,14 @@ class _EntrarState extends State<Entrar> {
     if (mounted) setState(() => ocupado = false);
   }
 
+  Future<void> esqueci() async {
+    final e = email.text.trim().toLowerCase();
+    if (!e.contains('@') || !e.contains('.')) { setState(() => msg = 'Digite seu e-mail no campo acima e toque de novo em "Esqueci minha senha".'); return; }
+    setState(() => ocupado = true);
+    try { await sb.auth.resetPasswordForEmail(e, redirectTo: '$site/entrar.html'); } catch (_) {}
+    if (mounted) setState(() { ocupado = false; msg = 'Se este e-mail tiver conta, você vai receber um link para criar uma nova senha.'; });
+  }
+
   Future<void> abrir(String caminho) => launchUrl(Uri.parse('$site/$caminho'), mode: LaunchMode.externalApplication);
 
   @override
@@ -192,7 +200,8 @@ class _EntrarState extends State<Entrar> {
                       style: FilledButton.styleFrom(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408), padding: const EdgeInsets.all(14)),
                       child: Text(ocupado ? 'Entrando…' : 'ENTRAR', style: const TextStyle(fontWeight: FontWeight.w700)),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 4),
+                    TextButton(onPressed: ocupado ? null : esqueci, child: const Text('Esqueci minha senha', style: TextStyle(color: ouro))),
                   ]),
                 ),
               ),
