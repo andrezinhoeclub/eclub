@@ -1,4 +1,5 @@
 // Criar / editar Evento, Agenda e Viagem (mesmas regras do site/APK).
+import 'dart:typed_data';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -76,7 +77,7 @@ class _TelaFormEventoState extends State<TelaFormEvento> {
 
   String _f(DateTime? d) => d == null ? 'Escolher…' : '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
-  Future<DateTime?> _data(DateTime? atual) => showDatePicker(context: context, initialDate: atual ?? DateTime.now(), firstDate: DateTime.now().subtract(const Duration(days: editando ? 3650 : 0)), lastDate: DateTime.now().add(const Duration(days: 365 * 3)));
+  Future<DateTime?> _data(DateTime? atual) => showDatePicker(context: context, initialDate: atual ?? DateTime.now(), firstDate: DateTime.now().subtract(Duration(days: editando ? 3650 : 0)), lastDate: DateTime.now().add(const Duration(days: 365 * 3)));
 
   Future<void> escolherImagem() async {
     try {
