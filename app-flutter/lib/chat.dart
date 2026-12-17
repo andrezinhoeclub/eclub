@@ -68,12 +68,13 @@ class _ConversaState extends State<Conversa> {
   @override
   void initState() {
     super.initState();
+    conversaAberta = widget.outro;
     carregar();
     _t = Timer.periodic(const Duration(seconds: 5), (_) => carregar());
   }
 
   @override
-  void dispose() { _t?.cancel(); super.dispose(); }
+  void dispose() { _t?.cancel(); if (conversaAberta == widget.outro) conversaAberta = null; super.dispose(); }
 
   Future<void> carregar() async {
     try {

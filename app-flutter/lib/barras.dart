@@ -24,7 +24,7 @@ class BolinhaIcone extends StatelessWidget {
               child: ValueListenableBuilder<Map<String, int>>(
                 valueListenable: notif,
                 builder: (_, n, __) {
-                  final t = fixo ?? (chave == null ? '' : bolinhaTxt(n[chave]));
+                  final t = fixo ?? (chave == 'menu_total' && (n['suporte'] ?? 0) > 0 ? '!' : (chave == null ? '' : bolinhaTxt(n[chave])));
                   return Stack(clipBehavior: Clip.none, children: [
                     Icon(icone, color: ouro, size: 24),
                     if (t.isNotEmpty) Positioned(left: 14, top: -8, child: Selo(t)),

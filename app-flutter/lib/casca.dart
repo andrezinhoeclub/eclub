@@ -1,6 +1,7 @@
 // Tela principal depois de entrar: barra de baixo + Início, Últimas, Radar, Fórum, Grupos; Chat e Perfil.
 import 'dart:async';
 import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show RealtimeChannel, PostgresChangeEvent, PostgresChangeFilter, PostgresChangeFilterType;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'chat.dart';
@@ -42,11 +43,41 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
     SharedPreferences.getInstance().then((p) { escalaTexto.value = p.getBool('letras_grandes') == true ? 1.2 : 1.0; discreta.value = p.getBool('discreta') ?? true; });
     notif.addListener(_checarAlbum);
     carregarNotif();
+    sb.rpc('marcar_visto', params: {'p_chave': 'sigame'}).then((_) => carregarNotif(), onError: (_) {});
+    _ouvirMensagens();
     _t = Timer.periodic(const Duration(seconds: 45), (_) => carregarNotif());
   }
 
+  RealtimeChannel? _canal;
+
+  // Mensagem nova chega na hora (como no site): atualiza as bolinhas e mostra um aviso para abrir a conversa.
+  void _ouvirMensagens() {
+    try {
+      final eu = sb.auth.currentUser!.id;
+      _canal = sb.channel('avisos-$eu').onPostgresChanges(
+        event: PostgresChangeEvent.insert, schema: 'public', table: 'mensagens',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'para', value: eu),
+        callback: (p) async {
+          carregarNotif();
+          final de = '${p.newRecord['de']}';
+          if (conversaAberta == de || !mounted) return;
+          String nome = 'um membro';
+          try { final q = await sb.from('perfis_publicos').select('apelido').eq('id', de).maybeSingle(); if (q != null) nome = '${q['apelido']}'; } catch (_) {}
+          if (!mounted) return;
+          final t = '${p.newRecord['texto'] ?? ''}';
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            duration: const Duration(seconds: 6),
+            content: Text('💬 $nome: ${t.isEmpty ? '📷 Foto' : (t.length > 80 ? t.substring(0, 80) : t)}'),
+            action: SnackBarAction(label: 'Abrir', onPressed: () => _ir(Conversa(outro: de, apelido: nome))),
+          ));
+        },
+      ).subscribe();
+    } catch (_) {}
+  }
+
   @override
-  void dispose() { notif.removeListener(_checarAlbum); _t?.cancel(); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
+  void dispose() { _canal?.unsubscribe(); notif.removeListener(_checarAlbum); _t?.cancel(); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState e) { if (e == AppLifecycleState.resumed) carregarNotif(); }

@@ -130,7 +130,11 @@ class _InicioState extends State<Inicio> {
   Widget _story(Map<String, dynamic> a) {
     final novo = (a['nao_vistos'] ?? 0) is num && (a['nao_vistos'] as num) > 0;
     return GestureDetector(
-      onTap: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => VerAoVivo(autor: a))); carregarBarra(); },
+      onTap: () async {
+        if ('${a['autor']}' == sb.auth.currentUser!.id) { sb.rpc('marcar_visto', params: {'p_chave': 'aovivo'}).then((_) => carregarNotif(), onError: (_) {}); }
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => VerAoVivo(autor: a)));
+        carregarBarra();
+      },
       child: Container(
         width: 66,
         margin: const EdgeInsets.only(right: 8),

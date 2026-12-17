@@ -20,10 +20,12 @@ Future<void> carregarNotif() async {
     final m = <String, int>{};
     if (r is Map) { r.forEach((k, v) { if (v is num) m['$k'] = v.toInt(); }); }
     try { final a = await sb.rpc('album_avisos'); if (a is num) m['album_liberado'] = a.toInt(); } catch (_) {}
-    m['menu_total'] = (m['privado'] ?? 0) + (m['album_liberado'] ?? 0) + (m['depoimentos'] ?? 0) + (m['paqueras'] ?? 0) + (m['admin'] ?? 0);
+    m['menu_total'] = (m['privado'] ?? 0) + (m['depoimentos'] ?? 0) + (m['paqueras'] ?? 0) + (m['admin'] ?? 0);
     notif.value = m;
   } catch (_) {}
 }
+/// Conversa aberta agora (para não avisar de mensagem de quem já está na tela).
+String? conversaAberta;
 String bolinhaTxt(int? v) => (v == null || v <= 0) ? '' : (v > 99 ? '99+' : '$v');
 
 
