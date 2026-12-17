@@ -384,7 +384,8 @@ class _PerfilMembroState extends State<PerfilMembro> {
   List<Map<String, dynamic>> fotos = [];
   List<Map<String, dynamic>> visitas = [];
   bool soQuemSigo = false;
-  String? capaUrl;
+  String? capaUrl, aFimDe;
+  int naAgenda = 0;
   bool carregando = true;
   final eu = sb.auth.currentUser!.id;
 
@@ -400,6 +401,8 @@ class _PerfilMembroState extends State<PerfilMembro> {
     try { final l = await _lista('relacao_com', {'p_id': widget.id}); r = l.isNotEmpty ? l.first : {}; } catch (_) {}
     try { final l = await _lista('numeros_perfil', {'p_id': widget.id}); n = l.isNotEmpty ? l.first : {}; } catch (_) {}
     if (p != null) medalhas = await medalhasDe(widget.id, p!);
+    try { final a = await sb.rpc('a_fim_de', params: {'p_membro': widget.id}); aFimDe = (a is String && a.isNotEmpty) ? a : null; } catch (_) {}
+    try { final a = await sb.rpc('eventos_na_agenda', params: {'p_id': widget.id}); naAgenda = a is num ? a.toInt() : 0; } catch (_) {}
     try { fotos = await _lista('fotolog_de', {'p_id': widget.id}); } catch (_) {}
     if (widget.id == eu) {
       try { final q = await sb.from('perfis').select('msg_so_quem_sigo').eq('id', eu).maybeSingle(); soQuemSigo = q?['msg_so_quem_sigo'] == true; } catch (_) {}
@@ -604,11 +607,13 @@ class _PerfilMembroState extends State<PerfilMembro> {
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Column(children: [
                   Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
+                    if (aFimDe != null) _badge('🔥 A FIM DE ${aFimDe!.toUpperCase()} HOJE!', const Color(0xFFE0457B)),
                     if (p!['verificado'] == true) _badge('✓ Maioridade Verificada', const Color(0xFF51B36A)),
                     _badge('👑 ${anos >= 1 ? '$anos ${anos == 1 ? 'Ano' : 'Anos'}' : 'Novo'} na comunidade', ouro),
                     if (amigosReais > 0) _badge('✓ $amigosReais Amigos Reais', const Color(0xFF51B36A)),
                     if (verif > 0) _badge('📍 $verif Verificados por GPS', const Color(0xFF51B36A)),
                     _badge(emComum > 0 ? '🤝 $emComum Amigos Reais em comum' : 'Nenhum Amigo Real em comum', const Color(0xFF4A8FD8)),
+                    if (naAgenda > 0) _badge('📅 $naAgenda ${naAgenda == 1 ? 'Evento na Agenda' : 'Eventos na Agenda'}', const Color(0xFF4A8FD8)),
                     if (intimos > 0) _badge('🔥 $intimos Amigos Íntimos', const Color(0xFFE0457B)),
                     if ((n['convidados'] ?? 0) is num && (n['convidados'] as num) > 0) _badge('✉️ ${n['convidados']} Convidados', const Color(0xFF4A8FD8)),
                   ]),
@@ -766,6 +771,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
     await showModalBottomSheet<void>(
       context: context, backgroundColor: cartao,
       builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(title: Text(r['eu_disse_real'] == true ? 'Mudar para Virtual' : 'Mudar para Real'), onTap: () { Navigator.pop(c); rpc('mudar_amizade', {'p_id': widget.id, 'p_real': r['eu_disse_real'] != true}, r['eu_disse_real'] == true ? 'Você marcou como Virtual' : 'Você marcou como Real'); }),
         ListTile(title: Text(r['intimo'] == true ? 'Tirar de íntimo' : '🔥 Marcar como íntimo'), onTap: () { Navigator.pop(c); rpc('marcar_intimo', {'p_id': widget.id, 'p_sim': r['intimo'] != true}); }),
         if (r['tipo'] == 'real') ListTile(title: const Text('⭐ Avaliar (medalhas)'), onTap: () async { Navigator.pop(c); await avaliarPerfil(context, widget.id); carregar(); }),
         ListTile(title: const Text('Desfazer amizade'), onTap: () { Navigator.pop(c); rpc('remover_amizade', {'p_id': widget.id}, 'Amizade desfeita'); }),

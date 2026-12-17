@@ -1,6 +1,9 @@
-// Ao Vivo nativo: fotos das últimas 24 h (ver, curtir, comentar, apagar a minha). Postar continua no site por enquanto.
+// Ao Vivo nativo: fotos das últimas 24 h (ver, curtir, comentar, apagar a minha, postar e ver quem viu).
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'comum.dart';
+import 'postar.dart';
+import 'radar.dart' show posicaoSilenciosa, cidadeDe;
 
 Future<List<Map<String, dynamic>>> _rows(String nome, Map<String, dynamic> p) async {
   final r = await sb.rpc(nome, params: p);
@@ -165,7 +168,7 @@ class _VerAoVivoState extends State<VerAoVivo> {
                         child: Row(children: [
                           if (!souEu) TextButton(onPressed: () => curtir(it), child: Text('${it['curti'] == true ? '❤️' : '🤍'} ${it['curtidas'] ?? 0}')),
                           TextButton(onPressed: () => comentarios(it), child: Text('💬 ${it['comentarios'] ?? 0}')),
-                          Text('👁 ${it['visualizacoes'] ?? 0}', style: const TextStyle(color: suave)),
+                          TextButton(onPressed: souEu ? () => quemViu(context, it) : null, child: Text('👁 ${it['visualizacoes'] ?? 0}', style: const TextStyle(color: suave))),
                           const Spacer(),
                           if (it['posso_apagar'] == true) IconButton(onPressed: () => apagar(it), icon: const Icon(Icons.delete_outline, color: suave)),
                         ]),
@@ -251,5 +254,97 @@ class _ComentariosState extends State<_Comentarios> {
             ),
           ]),
         ),
+      );
+}
+
+
+/// Lista de quem viu uma foto do meu Ao Vivo.
+Future<void> quemViu(BuildContext context, Map<String, dynamic> it) async {
+  List<Map<String, dynamic>> l = [];
+  try { l = await _rows('aovivo_quem_viu', {'p_id': it['id']}); } catch (_) {}
+  if (!context.mounted) return;
+  await showModalBottomSheet<void>(
+    context: context, backgroundColor: cartao, isScrollControlled: true,
+    builder: (c) => SafeArea(child: ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .6),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(padding: const EdgeInsets.all(14), child: Text('Quem viu (${it['visualizacoes'] ?? l.length})', style: const TextStyle(color: ouro, fontWeight: FontWeight.w700, fontSize: 16))),
+        if (l.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Ninguém viu ainda.', style: TextStyle(color: suave)))
+        else Flexible(child: ListView(shrinkWrap: true, children: [
+          for (final v in l) ListTile(
+            leading: Avatar(caminho: v['foto_perfil'] as String?, apelido: '${v['apelido']}', emoji: v['tipo'] == 'casal' ? '💑' : v['tipo'] == 'solteira' ? '👩' : '👨'),
+            title: Text('${v['apelido']}'),
+            subtitle: Text(tempo(v['visto_em'] as String?), style: const TextStyle(color: suave, fontSize: 12)),
+            trailing: v['curtiu'] == true ? const Text('❤️') : null,
+          ),
+        ])),
+      ]),
+    )),
+  );
+}
+
+/// Apaga do cofre as minhas fotos do Ao Vivo que passaram de 24 horas.
+Future<void> limparAoVivo() async {
+  try {
+    final r = await sb.rpc('aovivo_limpar');
+    if (r is List && r.isNotEmpty) await sb.storage.from('fotos').remove(r.map((e) => '$e').toList());
+  } catch (_) {}
+}
+
+/// Postar no CL Ao Vivo (a foto fica 24 horas e mostra a cidade; atualiza o Radar).
+class TelaPostarAoVivo extends StatefulWidget {
+  const TelaPostarAoVivo({super.key});
+  @override
+  State<TelaPostarAoVivo> createState() => _TelaPostarAoVivoState();
+}
+
+class _TelaPostarAoVivoState extends State<TelaPostarAoVivo> {
+  Uint8List? foto;
+  final legenda = TextEditingController();
+  bool enviando = false;
+  String msg = '';
+
+  Future<void> escolher() async {
+    final b = await escolherFoto(context);
+    if (b != null && mounted) setState(() { foto = b; msg = ''; });
+  }
+
+  Future<void> publicar() async {
+    if (foto == null) return;
+    setState(() { enviando = true; msg = 'Atualizando o Radar (localização)…'; });
+    String? caminho;
+    try {
+      final pos = await posicaoSilenciosa();
+      if (pos == null) throw 'Ligue o GPS e permita a localização para postar no Ao Vivo.';
+      await sb.rpc('radar_atualizar', params: {'p_lat': pos.latitude, 'p_lng': pos.longitude, 'p_precisao': pos.accuracy.round()});
+      final c = await cidadeDe(pos);
+      if (mounted) setState(() => msg = 'Enviando a foto…');
+      caminho = await subirFoto(foto!, album: 'aovivo', prefixo: 'aovivo-');
+      await sb.rpc('aovivo_postar', params: {'p_caminho': caminho, 'p_titulo': legenda.text.trim().isEmpty ? null : legenda.text.trim(), 'p_cidade': c['cidade'] == '' ? null : c['cidade'], 'p_uf': c['uf'] == '' ? null : c['uf']});
+      if (mounted) { aviso(context, 'Foto publicada no Ao Vivo ✓'); Navigator.pop(context, true); }
+      return;
+    } catch (e) {
+      if (caminho != null) { try { await sb.from('fotos').delete().eq('caminho', caminho); await sb.storage.from('fotos').remove([caminho]); } catch (_) {} }
+      final t = '$e';
+      msg = t.startsWith('Ligue') ? t : (t.contains('RADAR') || t.contains('limite') ? 'Não foi possível publicar agora (limite ou Radar desligado).' : 'Não foi possível publicar. Tente de novo.');
+    }
+    if (mounted) setState(() => enviando = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(backgroundColor: cartao, title: const Text('📸 Postar no CL Ao Vivo')),
+        body: ListView(padding: const EdgeInsets.all(14), children: [
+          const Text('A foto fica no Ao Vivo por 24 horas e mostra a sua cidade. Ao publicar, a sua localização do Radar é atualizada.', style: TextStyle(color: suave, fontSize: 13)),
+          const SizedBox(height: 10),
+          Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)), child: const Text('🚫 Proibido rosto à mostra. Ao escolher a foto, o app procura os rostos e esconde; confira antes de publicar.', style: TextStyle(color: suave, fontSize: 12.5))),
+          const SizedBox(height: 12),
+          if (foto != null) GestureDetector(onTap: escolher, child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(foto!, height: 280, fit: BoxFit.cover))),
+          OutlinedButton.icon(onPressed: enviando ? null : escolher, icon: const Icon(Icons.add_a_photo_outlined), label: Text(foto == null ? 'Tirar foto ou escolher da galeria' : 'Trocar foto')),
+          const SizedBox(height: 10),
+          TextField(controller: legenda, maxLength: 150, decoration: const InputDecoration(hintText: 'Legenda (opcional)')),
+          if (msg.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(msg, style: const TextStyle(color: suave))),
+          FilledButton(onPressed: foto == null || enviando ? null : publicar, child: Text(enviando ? 'Publicando…' : 'Publicar no Ao Vivo')),
+        ]),
       );
 }

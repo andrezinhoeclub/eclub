@@ -105,7 +105,7 @@ class _PortaState extends State<Porta> with WidgetsBindingObserver {
     }
     if (sessao == null) return Entrar(aoEntrar: () => setState(() { travado = false; sessao = sb.auth.currentSession; }));
     if (travado) return Trava(aoLiberar: () => setState(() => travado = false));
-    return const Regras(child: Casca());
+    return const Portaria();
   }
 }
 

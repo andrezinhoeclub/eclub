@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'aovivo.dart';
+import 'barras.dart' show Selo;
 import 'checkin.dart';
 import 'comum.dart';
 import 'feed.dart';
@@ -38,6 +39,8 @@ class _InicioState extends State<Inicio> {
     pedidoCompor.addListener(_pedido);
     carregarBarra();
     carregarEstados();
+    carregarMeu();
+    limparAoVivo();
   }
 
   @override
@@ -56,6 +59,51 @@ class _InicioState extends State<Inicio> {
     setState(() { abrirCompor = true; aba = 0; });
     if (v == 2) anexar();
   }
+
+  Map<String, dynamic>? eu_;
+  bool tenhoAoVivo = false;
+
+  Future<void> carregarMeu() async {
+    try {
+      final id = sb.auth.currentUser!.id;
+      eu_ = await sb.from('perfis').select('apelido, tipo, foto_perfil').eq('id', id).maybeSingle();
+      final l = await sb.rpc('aovivo_de', params: {'p_autor': id});
+      tenhoAoVivo = l is List && l.isNotEmpty;
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  Widget get _meuStory => GestureDetector(
+        onTap: () async {
+          if (tenhoAoVivo) {
+            final id = sb.auth.currentUser!.id;
+            sb.rpc('marcar_visto', params: {'p_chave': 'aovivo'}).then((_) => carregarNotif(), onError: (_) {});
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => VerAoVivo(autor: {'autor': id, 'apelido': eu_?['apelido'] ?? '', 'tipo': eu_?['tipo'], 'foto_perfil': eu_?['foto_perfil'], 'eu': true})));
+          } else {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaPostarAoVivo()));
+          }
+          carregarMeu(); carregarBarra();
+        },
+        child: Container(
+          width: 66, margin: const EdgeInsets.only(right: 8),
+          child: Column(children: [
+            Stack(clipBehavior: Clip.none, children: [
+              Container(
+                padding: const EdgeInsets.all(2.5),
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: tenhoAoVivo ? ouro : linha, width: 2)),
+                child: Avatar(caminho: eu_?['foto_perfil'] as String?, apelido: '${eu_?['apelido'] ?? ''}', tam: 50, emoji: eu_?['tipo'] == 'casal' ? '💑' : eu_?['tipo'] == 'solteira' ? '👩' : '👨'),
+              ),
+              Positioned(right: -2, bottom: -2, child: GestureDetector(
+                onTap: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaPostarAoVivo())); carregarMeu(); carregarBarra(); },
+                child: const CircleAvatar(radius: 10, backgroundColor: ouro, child: Icon(Icons.add, size: 14, color: Color(0xFF1B1408))),
+              )),
+              Positioned(right: 0, top: -4, child: ValueListenableBuilder<Map<String, int>>(valueListenable: notif, builder: (_, n, __) { final t = bolinhaTxt(n['aovivo']); return t.isEmpty ? const SizedBox.shrink() : Selo(t); })),
+            ]),
+            const SizedBox(height: 3),
+            const Text('Meu', maxLines: 1, style: TextStyle(fontSize: 11)),
+          ]),
+        ),
+      );
 
   Future<void> carregarBarra() async {
     try {
@@ -177,8 +225,8 @@ class _InicioState extends State<Inicio> {
         SizedBox(
           height: 88,
           child: autores.isEmpty
-              ? const Center(child: Text('Ninguém no Ao Vivo agora.', style: TextStyle(color: suave, fontSize: 12)))
-              : ListView(scrollDirection: Axis.horizontal, children: autores.map(_story).toList()),
+              ? ListView(scrollDirection: Axis.horizontal, children: [_meuStory, const Padding(padding: EdgeInsets.only(left: 10, top: 24), child: Text('Ninguém mais no Ao Vivo agora.', style: TextStyle(color: suave, fontSize: 12)))])
+              : ListView(scrollDirection: Axis.horizontal, children: [_meuStory, ...autores.map(_story)]),
         ),
       ]),
     );
