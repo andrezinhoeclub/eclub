@@ -46,6 +46,12 @@ class _InicioState extends State<Inicio> {
   void _pedido() {
     final v = pedidoCompor.value;
     if (v == 0 || !mounted) return;
+    if (v == 3) {
+      if (widget.modo != 'seguindo') return;
+      pedidoCompor.value = 0;
+      setState(() { abrirCompor = false; aba = 2; recarga++; });
+      return;
+    }
     pedidoCompor.value = 0;
     setState(() { abrirCompor = true; aba = 0; });
     if (v == 2) anexar();

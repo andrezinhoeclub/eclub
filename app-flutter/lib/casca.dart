@@ -115,7 +115,7 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
             BolinhaIcone(icone: Icons.mail_outline, dica: 'Recados', chave: 'recados', aoTocar: () => _ir(const TelaRecados())),
             BolinhaIcone(icone: Icons.chat_outlined, dica: 'Mensagens', chave: 'chat', aoTocar: () => _ir(Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Mensagens')), body: const Conversas()))),
             BolinhaIcone(icone: Icons.photo_camera_outlined, dica: 'Publicar foto', chave: 'fotolog', aoTocar: () {
-              if ((notif.value['fotolog_posts'] ?? 0) > 0) { _aba(0); } else { _aba(0); pedidoCompor.value = 2; }
+              if ((notif.value['fotolog_posts'] ?? 0) > 0) { _aba(0); pedidoCompor.value = 3; } else { _aba(0); pedidoCompor.value = 2; }
             }),
             BolinhaIcone(icone: Icons.search, dica: 'Buscar membros', aoTocar: () => _ir(const TelaBusca())),
           ],

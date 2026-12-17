@@ -97,13 +97,14 @@ class Avatar extends StatelessWidget {
   final String? caminho;
   final String apelido;
   final double tam;
-  const Avatar({super.key, this.caminho, required this.apelido, this.tam = 40});
+  final String? emoji;
+  const Avatar({super.key, this.caminho, required this.apelido, this.tam = 40, this.emoji});
   @override
   Widget build(BuildContext context) => SizedBox(
         width: tam, height: tam,
         child: ClipOval(
           child: (caminho == null || caminho!.isEmpty)
-              ? Container(color: cartao2, alignment: Alignment.center, child: Text(apelido.isEmpty ? '?' : apelido[0].toUpperCase(), style: const TextStyle(color: ouro, fontWeight: FontWeight.w700)))
+              ? Container(color: cartao2, alignment: Alignment.center, child: Text(emoji ?? (apelido.isEmpty ? '?' : apelido[0].toUpperCase()), style: TextStyle(color: ouro, fontWeight: FontWeight.w700, fontSize: emoji != null ? tam * .5 : null)))
               : FotoProtegida(caminho: caminho!, nitida: true, altura: tam),
         ),
       );

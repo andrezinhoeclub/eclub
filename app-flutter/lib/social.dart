@@ -40,25 +40,51 @@ Future<String?> _pedirTexto(BuildContext c, String titulo, String dica, {String 
 class _Pessoa extends StatelessWidget {
   final Map<String, dynamic> p;
   final String sub;
+  final List<Widget>? info; // linhas de informação (como no site); se vier, substitui `sub`
   final List<Widget> botoes;
-  const _Pessoa({required this.p, required this.sub, this.botoes = const []});
+  const _Pessoa({required this.p, this.sub = '', this.info, this.botoes = const []});
   @override
-  Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-        decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
-        child: Column(children: [
-          ListTile(
-            leading: Avatar(caminho: p['foto_perfil'] as String?, apelido: '${p['apelido'] ?? ''}', tam: 46),
-            title: Text('${p['apelido'] ?? ''}${p['uf'] != null ? ' . ${p['uf']}' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: Text(sub, style: const TextStyle(color: suave, fontSize: 12)),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: _idDe(p)))),
-          ),
-          if (botoes.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 8), child: Wrap(spacing: 8, runSpacing: 4, children: botoes)),
+  Widget build(BuildContext context) {
+    final tipo = '${p['tipo'] ?? p['tipo_perfil'] ?? ''}';
+    final nome = '${p['apelido'] ?? ''}';
+    final sx = <Widget>[];
+    for (final s in [p['sexo_1'], if (tipo == 'casal') p['sexo_2']]) {
+      if (s == null) continue;
+      sx.add(Text('${s == 'M' ? '♂' : '♀'} ', style: TextStyle(color: s == 'M' ? const Color(0xFF4A8FD8) : const Color(0xFFE0457B), fontWeight: FontWeight.w700)));
+    }
+    return InkWell(
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: _idDe(p)))),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(color: cartao, border: Border(bottom: BorderSide(color: linha))),
+        child: Row(children: [
+          Avatar(caminho: p['foto_perfil'] as String?, apelido: nome, tam: 52, emoji: tipo == 'casal' ? '💑' : tipo == 'solteira' ? '👩' : tipo == 'solteiro' ? '👨' : null),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+              ...sx,
+              Text('$nome${p['uf'] != null ? ' . ${p['uf']}' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            ]),
+            if (info != null) ...info! else if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(sub, style: const TextStyle(color: suave, fontSize: 12.5))),
+          ])),
+          if (botoes.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [for (final b in botoes) Padding(padding: const EdgeInsets.only(bottom: 6), child: b)])),
         ]),
-      );
+      ),
+    );
+  }
 }
 
-Widget _bt(String t, VoidCallback f, {bool ouroBt = false}) => ouroBt ? FilledButton(onPressed: f, child: Text(t)) : OutlinedButton(onPressed: f, child: Text(t));
+Widget _tag(String t, Color c) => Container(
+      margin: const EdgeInsets.only(left: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(color: c.withOpacity(.14), borderRadius: BorderRadius.circular(99), border: Border.all(color: c.withOpacity(.4))),
+      child: Text(t, style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.w700)),
+    );
+
+Widget _bt(String t, VoidCallback f, {bool ouroBt = false}) {
+  final st = ButtonStyle(padding: MaterialStateProperty.all(const EdgeInsets.symmetric(horizontal: 10, vertical: 6)), minimumSize: MaterialStateProperty.all(const Size(0, 34)), textStyle: MaterialStateProperty.all(const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)), tapTargetSize: MaterialTapTargetSize.shrinkWrap);
+  return ouroBt ? FilledButton(style: st, onPressed: f, child: Text(t)) : OutlinedButton(style: st, onPressed: f, child: Text(t));
+}
 
 // ---------------------------------------------------------------- Lista genérica com abas
 class _ListaAbas extends StatefulWidget {
@@ -106,16 +132,26 @@ class _ListaAbasState extends State<_ListaAbas> {
         appBar: AppBar(backgroundColor: cartao, title: Text(widget.titulo)),
         body: Column(children: [
           if (widget.abas.length > 1)
-            SizedBox(
-              height: 52,
-              child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8), children: [
+            Container(
+              decoration: BoxDecoration(color: cartao, border: Border(bottom: BorderSide(color: linha))),
+              height: 46,
+              child: ListView(scrollDirection: Axis.horizontal, children: [
                 for (final a in widget.abas)
-                  Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text(_rot(a)), selected: aba == a[0], selectedColor: ouro, labelStyle: TextStyle(color: aba == a[0] ? const Color(0xFF1B1408) : texto), onSelected: (_) { aba = a[0]; recarregar(); })),
+                  InkWell(
+                    onTap: () { aba = a[0]; recarregar(); },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: aba == a[0] ? ouro : Colors.transparent, width: 3))),
+                      child: Text(_rot(a), style: TextStyle(color: aba == a[0] ? texto : suave, fontSize: 14, fontWeight: aba == a[0] ? FontWeight.w600 : FontWeight.w500)),
+                    ),
+                  ),
               ]),
             ),
           if (widget.filtros)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            Container(
+              decoration: BoxDecoration(color: cartao, border: Border(bottom: BorderSide(color: linha))),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
               child: Row(children: [
                 Expanded(child: DropdownButtonFormField<String>(
                   value: uf, isExpanded: true, dropdownColor: cartao, decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
@@ -158,32 +194,41 @@ class TelaAmigos extends StatelessWidget {
         topo: perfil == null ? (ctx, n) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               InkWell(
                 onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const TelaAvaliar())),
-                child: Container(width: double.infinity, margin: const EdgeInsets.fromLTRB(12, 0, 12, 6), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(8)), child: const Text('⭐ Amigos para Avaliar ›', style: TextStyle(fontWeight: FontWeight.w600))),
+                child: Container(width: double.infinity, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: cartao, border: Border(bottom: BorderSide(color: linha))), child: const Text('⭐ Amigos para Avaliar ›', style: TextStyle(fontWeight: FontWeight.w600))),
               ),
-              Container(width: double.infinity, margin: const EdgeInsets.fromLTRB(12, 0, 12, 6), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(8)), child: Text('Estatísticas: ${n['total'] ?? 0} amigos · ${n['reais'] ?? 0} Reais · ${n['virtuais'] ?? 0} Virtuais · ${n['conflitos'] ?? 0} Conflitos', style: const TextStyle(color: suave, fontSize: 12.5))),
-              Container(width: double.infinity, margin: const EdgeInsets.fromLTRB(12, 0, 12, 6), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(8)), child: const Text('⚠️ Amigo Real é quem você conhece pessoalmente. Adicionar um perfil como Amigo Real sem conhecê-lo pessoalmente é fraude e pode tirar você da comunidade. Íntimo é quem você já se relacionou intimamente — só você sabe quem marcou. Conflito: um disse Real e o outro Virtual.', style: TextStyle(color: suave, fontSize: 12, height: 1.4))),
+              Container(width: double.infinity, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: cartao, border: Border(bottom: BorderSide(color: linha))), child: Text('Estatísticas: ${n['total'] ?? 0} amigos · ${n['reais'] ?? 0} Reais · ${n['virtuais'] ?? 0} Virtuais · ${n['conflitos'] ?? 0} Conflitos', style: const TextStyle(color: suave, fontSize: 12.5))),
+              Container(width: double.infinity, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: cartao, border: Border(bottom: BorderSide(color: linha))), child: const Text('⚠️ Amigo Real é quem você conhece pessoalmente. Adicionar um perfil como Amigo Real sem conhecê-lo pessoalmente é fraude e pode tirar você da comunidade. Íntimo é quem você já se relacionou intimamente — só você sabe quem marcou. Conflito: um disse Real e o outro Virtual.', style: TextStyle(color: suave, fontSize: 12, height: 1.4))),
             ]) : null,
         vazio: 'Ninguém por aqui.',
         carregar: (aba) => _lista('lista_amigos', {'p_dono': perfil, 'p_filtro': aba, 'p_tipo': null, 'p_uf': null}),
         carregarF: (aba, tipo, uf) => _lista('lista_amigos', {'p_dono': perfil, 'p_filtro': aba, 'p_tipo': tipo, 'p_uf': uf}),
         item: (c, aba, p, rec) {
           final tipo = {'real': 'Real', 'virtual': 'Virtual', 'conflito': 'Conflito'}['${p['tipo_amizade']}'] ?? '';
-          final sub = aba == 'pedidos'
-              ? (p['pedido_real'] == true ? 'Diz que conhece você na vida real' : 'Diz que conhece você só no virtual')
-              : '${tipo.isEmpty ? '' : 'Amizade $tipo · '}${p['intimo'] == true ? '🔥 ' : ''}${p['gps'] == true ? '📍 ' : ''}${p['cidade'] ?? ''} · desde ${_data(p['desde'])}';
+          final corT = {'real': const Color(0xFF51B36A), 'virtual': const Color(0xFF91A7FF), 'conflito': const Color(0xFFFF8787)}['${p['tipo_amizade']}'] ?? suave;
+          final linhaInfo = Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (tipo.isNotEmpty) const Text('Amizade ', style: TextStyle(color: suave, fontSize: 12.5)),
+            if (tipo.isNotEmpty) _tag(tipo, corT),
+            if (p['intimo'] == true) _tag('🔥 Íntimo', const Color(0xFFFF8FAB)),
+            if (p['gps'] == true) _tag('📍 GPS', const Color(0xFF51B36A)),
+            Text(' · ${p['cidade'] != null && '${p['cidade']}'.isNotEmpty ? '${p['cidade']} · ' : ''}desde ${_data(p['desde'])}', style: const TextStyle(color: suave, fontSize: 12.5)),
+          ]);
+          final infos = <Widget>[
+            Padding(padding: const EdgeInsets.only(top: 2), child: linhaInfo),
+            if (aba == 'pedidos') Padding(padding: const EdgeInsets.only(top: 2), child: Text(p['pedido_real'] == true ? 'Disse que conhece você na vida real' : 'Disse que conhece você só no virtual', style: const TextStyle(color: suave, fontSize: 12.5))),
+          ];
           Future<void> responder(bool aceitar, bool real) async {
             try { await sb.rpc('responder_amizade', params: {'p_id': p['membro'], 'p_aceitar': aceitar, 'p_real': real}); if (c.mounted) aviso(c, aceitar ? 'Agora vocês são amigos ✓' : 'Pedido recusado'); } catch (_) { if (c.mounted) aviso(c, 'Não foi possível.'); }
             rec();
           }
           final bts = <Widget>[];
           if (aba == 'pedidos') {
-            bts.addAll([_bt('Conheço no real', () => responder(true, true), ouroBt: true), _bt('Só virtual', () => responder(true, false)), _bt('Recusar', () => responder(false, false))]);
+            bts.addAll([_bt('Conheço no Real', () => responder(true, true), ouroBt: true), _bt('Só no Virtual', () => responder(true, false)), _bt('Recusar', () => responder(false, false))]);
           } else if (aba == 'enviados') {
             bts.add(_bt('Cancelar pedido', () async { try { await sb.rpc('remover_amizade', params: {'p_id': p['membro']}); } catch (_) {} rec(); }));
           } else {
             bts.add(_bt(p['intimo'] == true ? 'Tirar íntimo' : '🔥 Íntimo', () async { try { await sb.rpc('marcar_intimo', params: {'p_id': p['membro'], 'p_sim': p['intimo'] != true}); } catch (_) {} rec(); }));
           }
-          return _Pessoa(p: p, sub: sub, botoes: bts);
+          return _Pessoa(p: p, info: infos, botoes: bts);
         },
       );
 }
