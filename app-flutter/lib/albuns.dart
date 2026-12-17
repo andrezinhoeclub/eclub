@@ -77,14 +77,40 @@ class _TelaMeusAlbunsState extends State<TelaMeusAlbuns> {
     try { await sb.rpc('apagar_album', params: {'p_album': a['id']}); carregar(); } catch (_) { if (mounted) aviso(context, 'Não foi possível apagar.'); }
   }
 
+  final prazos = <String, String>{};
+  static const _opPrazo = [['', 'Sem limite'], ['24', '24 horas'], ['72', '3 dias'], ['168', '7 dias']];
+
+  Future<void> tirarAcesso(Map<String, dynamic> p) async {
+    try { await sb.rpc('tirar_acesso_album', params: {'p_album': p['album_id'], 'p_membro': p['membro']}); if (mounted) aviso(context, 'Acesso removido.'); carregar(); } catch (_) { if (mounted) aviso(context, 'Não foi possível.'); }
+  }
+
   Future<void> responder(Map<String, dynamic> p, bool sim) async {
-    try { await sb.rpc('responder_pedido_album', params: {'p_album': p['album_id'], 'p_solicitante': p['membro'], 'p_aceitar': sim}); carregar(); } catch (_) { if (mounted) aviso(context, 'Não foi possível responder.'); }
+    final h = prazos['${p['album_id']}-${p['membro']}'] ?? '';
+    try { await sb.rpc('responder_pedido_album', params: {'p_album': p['album_id'], 'p_solicitante': p['membro'], 'p_aceitar': sim, 'p_horas': sim && h.isNotEmpty ? int.parse(h) : null}); carregar(); } catch (_) { if (mounted) aviso(context, 'Não foi possível responder.'); }
   }
 
   Future<void> fotoOpc(Map<String, dynamic> f) async {
-    final op = await showModalBottomSheet<bool>(context: context, backgroundColor: cartao, builder: (c) => SafeArea(child: ListTile(leading: const Icon(Icons.delete_outline, color: erro), title: const Text('Apagar foto', style: TextStyle(color: erro)), onTap: () => Navigator.pop(c, true))));
-    if (op != true) return;
-    try { await sb.from('fotos').delete().eq('id', f['id']); try { await sb.storage.from('fotos').remove(['${f['caminho']}']); } catch (_) {} carregar(); } catch (_) { if (mounted) aviso(context, 'Não foi possível apagar.'); }
+    final atual = (f['album_id'] as num?)?.toInt();
+    final op = await showModalBottomSheet<String>(context: context, backgroundColor: cartao, builder: (c) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Padding(padding: EdgeInsets.all(12), child: Text('Mover esta foto para', style: TextStyle(color: ouro, fontWeight: FontWeight.w700))),
+      for (final al in albuns) if ((al['id'] as num).toInt() != atual) ListTile(leading: const Text('🔒'), title: Text('${al['nome']}'), onTap: () => Navigator.pop(c, 'a${al['id']}')),
+      ListTile(leading: const Text('📸'), title: const Text('Fotolog (público)'), onTap: () => Navigator.pop(c, 'publico')),
+      ListTile(leading: const Icon(Icons.delete_outline, color: erro), title: const Text('Apagar foto', style: TextStyle(color: erro)), onTap: () => Navigator.pop(c, 'apagar')),
+    ]))));
+    if (op == null) return;
+    try {
+      if (op == 'apagar') {
+        await sb.from('fotos').delete().eq('id', f['id']); try { await sb.storage.from('fotos').remove(['${f['caminho']}']); } catch (_) {}
+      } else if (op == 'publico') {
+        final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(backgroundColor: cartao, title: const Text('Mover para o Fotolog?'), content: const Text('🚫 No Fotolog é proibido rosto à mostra. Se esta foto mostra rosto, não mova: envie de novo pelo Fotolog para o app esconder o rosto.', style: TextStyle(color: suave)), actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')), TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Mover'))]));
+        if (ok != true) return;
+        await sb.from('fotos').update({'album': 'publico'}).eq('id', f['id']);
+      } else {
+        await sb.rpc('mover_foto_album', params: {'p_foto': f['id'], 'p_album': int.parse(op.substring(1))});
+      }
+      if (mounted) aviso(context, op == 'apagar' ? 'Foto apagada.' : 'Foto movida ✓');
+      carregar();
+    } catch (_) { if (mounted) aviso(context, 'Não foi possível.'); }
   }
 
   @override
@@ -103,15 +129,21 @@ class _TelaMeusAlbunsState extends State<TelaMeusAlbuns> {
                   Container(
                     margin: const EdgeInsets.only(bottom: 6),
                     decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
-                    child: ListTile(
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: '${p['membro']}'))),
-                      title: Text('${p['apelido']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text('quer ver o álbum "${p['album']}"', style: const TextStyle(color: suave, fontSize: 12)),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        TextButton(onPressed: () => responder(p, false), child: const Text('Não liberar', style: TextStyle(color: suave))),
+                    child: Padding(padding: const EdgeInsets.all(10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      InkWell(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: '${p['membro']}'))), child: Text('${p['apelido']}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                      Text('quer ver o álbum "${p['album']}"', style: const TextStyle(color: suave, fontSize: 12)),
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                        const Text('Liberar por:', style: TextStyle(color: suave, fontSize: 12.5)),
+                        DropdownButton<String>(
+                          value: prazos['${p['album_id']}-${p['membro']}'] ?? '', dropdownColor: cartao2, isDense: true,
+                          items: [for (final o in _opPrazo) DropdownMenuItem(value: o[0], child: Text(o[1]))],
+                          onChanged: (v) => setState(() => prazos['${p['album_id']}-${p['membro']}'] = v ?? ''),
+                        ),
                         FilledButton(onPressed: () => responder(p, true), style: FilledButton.styleFrom(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408)), child: const Text('Liberar')),
+                        TextButton(onPressed: () => responder(p, false), child: const Text('Recusar', style: TextStyle(color: suave))),
                       ]),
-                    ),
+                    ])),
                   ),
               ],
               const Padding(padding: EdgeInsets.only(top: 14, bottom: 4), child: Text('Meus álbuns', style: TextStyle(color: ouro, fontWeight: FontWeight.w700))),
@@ -139,7 +171,7 @@ class _TelaMeusAlbunsState extends State<TelaMeusAlbuns> {
                         return GestureDetector(onLongPress: () => fotoOpc(l[i]), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoProtegida(caminho: '${l[i]['caminho']}', aoAbrir: () => abrirGaleria(context, [for (final g in l) ItemGaleria('${g['caminho']}')], i))));
                       },
                     ),
-                    const Text('Segure uma foto para apagar.', style: TextStyle(color: suave, fontSize: 11)),
+                    const Text('Segure uma foto para mover para outro álbum, para o Fotolog ou apagar.', style: TextStyle(color: suave, fontSize: 11)),
                   ]),
                 ),
               Row(children: [
@@ -153,7 +185,8 @@ class _TelaMeusAlbunsState extends State<TelaMeusAlbuns> {
                   ListTile(
                     dense: true,
                     title: Text('${p['apelido']}'),
-                    subtitle: Text('álbum "${p['album']}" · até ${_ate(p['expira_em'] as String?)}', style: const TextStyle(color: suave, fontSize: 12)),
+                    subtitle: Text('álbum "${p['album']}" · acesso ${p['expira_em'] == null ? 'sem limite de tempo' : 'até ${_ate(p['expira_em'] as String?)}'}', style: const TextStyle(color: suave, fontSize: 12)),
+                    trailing: TextButton(onPressed: () => tirarAcesso(p), child: const Text('Tirar acesso', style: TextStyle(color: suave))),
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: '${p['membro']}'))),
                   ),
               ],

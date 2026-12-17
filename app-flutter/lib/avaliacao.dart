@@ -191,15 +191,35 @@ class _TelaFotologState extends State<TelaFotolog> {
                   ),
       );
 
+  Future<void> _moverPrivado(Map<String, dynamic> f) async {
+    try {
+      final al = ((await sb.rpc('meus_albuns')) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (al.isEmpty) { if (mounted) aviso(context, 'Você ainda não tem álbum privado. Crie um em "Álbuns privados" no seu perfil.'); return; }
+      if (!mounted) return;
+      final id = await showModalBottomSheet<int>(context: context, backgroundColor: cartao, builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Padding(padding: EdgeInsets.all(12), child: Text('Mover para qual álbum?', style: TextStyle(color: ouro, fontWeight: FontWeight.w700))),
+        for (final a in al) ListTile(leading: const Text('🔒'), title: Text('${a['nome']}'), onTap: () => Navigator.pop(c, (a['id'] as num).toInt())),
+      ])));
+      if (id == null) return;
+      var fid = f['id'];
+      fid ??= (await sb.from('fotos').select('id').eq('caminho', f['caminho']).maybeSingle())?['id'];
+      await sb.rpc('mover_foto_album', params: {'p_foto': fid, 'p_album': id});
+      if (mounted) aviso(context, 'Foto movida para o álbum privado ✓');
+      carregar();
+    } catch (_) { if (mounted) aviso(context, 'Não foi possível mover.'); }
+  }
+
   Future<void> opcoes(Map<String, dynamic> f) async {
     final op = await showModalBottomSheet<String>(
       context: context, backgroundColor: cartao,
       builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(leading: const Icon(Icons.account_circle_outlined), title: const Text('Usar como foto do perfil'), onTap: () => Navigator.pop(c, 'perfil')),
+        ListTile(leading: const Text('🔒'), title: const Text('Mover para álbum privado'), onTap: () => Navigator.pop(c, 'mover')),
         ListTile(leading: const Icon(Icons.delete_outline, color: erro), title: const Text('Apagar foto', style: TextStyle(color: erro)), onTap: () => Navigator.pop(c, 'apagar')),
       ])),
     );
     final eu = sb.auth.currentUser!.id;
+    if (op == 'mover') { await _moverPrivado(f); return; }
     try {
       if (op == 'perfil') { await sb.from('perfis').update({'foto_perfil': f['caminho']}).eq('id', eu); if (mounted) aviso(context, 'Foto do perfil atualizada ✓'); }
       if (op == 'apagar') {

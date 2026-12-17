@@ -67,7 +67,7 @@ class _Pessoa extends StatelessWidget {
             ]),
             if (info != null) ...info! else if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(sub, style: const TextStyle(color: suave, fontSize: 12.5))),
           ])),
-          if (botoes.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [for (final b in botoes) Padding(padding: const EdgeInsets.only(bottom: 6), child: b)])),
+          if (botoes.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 8), child: IntrinsicWidth(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [for (final b in botoes) Padding(padding: const EdgeInsets.only(bottom: 6), child: b)]))),
         ]),
       ),
     );
@@ -719,6 +719,10 @@ class _PerfilMembroState extends State<PerfilMembro> {
         ..._detalhes(casal),
         if (!meu) AlbunsDe(dono: widget.id),
         _titulo('Fotolog (${fotos.length} fotos)'),
+        if (meu) Padding(padding: const EdgeInsets.only(bottom: 8), child: OutlinedButton.icon(
+          onPressed: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaMeusAlbuns())); carregar(); carregarNotif(); },
+          icon: const Text('🔒'), label: const Text('Álbuns privados: criar, mover fotos e pedidos'),
+        )),
         Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
