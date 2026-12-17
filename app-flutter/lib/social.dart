@@ -166,14 +166,18 @@ class _ListaAbasState extends State<_ListaAbas> {
                 )),
               ]),
             ),
-          if (widget.topo != null) widget.topo!(context, cont),
-          if (widget.aviso != null && widget.topo == null) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 6), child: Text(widget.aviso!, style: const TextStyle(color: suave, fontSize: 12))),
           Expanded(
             child: carregando
                 ? const Center(child: CircularProgressIndicator(color: ouro))
-                : itens.isEmpty
-                    ? Center(child: Text(falhou ? 'Não foi possível carregar.' : widget.vazio, style: const TextStyle(color: suave)))
-                    : RefreshIndicator(onRefresh: recarregar, child: ListView(padding: const EdgeInsets.only(bottom: 30), children: [for (final p in itens) widget.item(context, aba, p, recarregar)])),
+                : RefreshIndicator(
+                    onRefresh: recarregar,
+                    child: ListView(padding: const EdgeInsets.only(bottom: 30), children: [
+                      if (widget.topo != null) widget.topo!(context, cont),
+                      if (widget.aviso != null && widget.topo == null) Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 6), child: Text(widget.aviso!, style: const TextStyle(color: suave, fontSize: 12))),
+                      if (itens.isEmpty) Padding(padding: const EdgeInsets.all(28), child: Center(child: Text(falhou ? 'Não foi possível carregar.' : widget.vazio, style: const TextStyle(color: suave)))),
+                      for (final p in itens) widget.item(context, aba, p, recarregar),
+                    ]),
+                  ),
           ),
         ]),
       );
