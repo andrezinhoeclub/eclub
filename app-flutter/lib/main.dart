@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'casca.dart' show Casca;
+import 'verificacao.dart' show Portaria;
 import 'regras.dart' show Regras;
 import 'comum.dart' show escalaTexto;
 
