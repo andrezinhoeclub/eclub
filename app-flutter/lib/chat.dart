@@ -44,7 +44,7 @@ class _ConversasState extends State<Conversas> {
               Text(tempo(x['quando'] as String?), style: const TextStyle(color: suave, fontSize: 12)),
               if (n > 0) Container(margin: const EdgeInsets.only(top: 4), padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2), decoration: BoxDecoration(color: ouro, borderRadius: BorderRadius.circular(10)), child: Text('$n', style: const TextStyle(color: Color(0xFF1B1408), fontSize: 12, fontWeight: FontWeight.w700))),
             ]),
-            onTap: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => Conversa(outro: '${x['outro']}', apelido: '${x['apelido'] ?? ''}'))); carregar(); },
+            onTap: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => Conversa(outro: '${x['outro']}', apelido: '${x['apelido'] ?? ''}'))); carregar(); carregarNotif(); },
           );
         },
       ),
@@ -83,6 +83,7 @@ class _ConversaState extends State<Conversa> {
       l.sort((a, b) => '${a['criado_em']}'.compareTo('${b['criado_em']}'));
       if (mounted) setState(() => msgs = l);
       await sb.rpc('marcar_lidas', params: {'p_outro': widget.outro});
+      carregarNotif();
     } catch (_) {}
   }
 

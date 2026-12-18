@@ -1,6 +1,8 @@
 // Câmera do topo: atividade do Fotolog (comentários, visitas e votos, recebidos e enviados).
 import 'package:flutter/material.dart';
+import 'aovivo.dart' show VerAoVivo;
 import 'avaliacao.dart' show TelaFotolog;
+import 'inicio.dart' show Atividades;
 import 'comum.dart';
 import 'galeria.dart';
 import 'rosto.dart' show TelaFotosRosto;
@@ -28,11 +30,13 @@ class _TelaAtividadeFotosState extends State<TelaAtividadeFotos> {
   void initState() {
     super.initState();
     ctrl.addListener(() { final v = ctrl.hasClients && ctrl.offset > 400; if (v != topo && mounted) setState(() => topo = v); });
+    // Quem abre esta tela já viu as curtidas e comentários novos: limpa a bolinha da câmera.
+    sb.rpc('marcar_visto', params: {'p_chave': 'fotolog'}).then((_) => carregarNotif(), onError: (_) {});
     carregar();
   }
 
   @override
-  void dispose() { ctrl.dispose(); super.dispose(); }
+  void dispose() { ctrl.dispose(); carregarNotif(); super.dispose(); }
 
   Future<void> carregar() async {
     setState(() { carregando = true; mostrar = 30; });
@@ -159,13 +163,24 @@ class _TelaAtividadeFotosState extends State<TelaAtividadeFotos> {
     ));
   }
 
-  Widget _linha(IconData ic, String t, VoidCallback f) => InkWell(
+  Future<void> _abrirMeuAoVivo() async {
+    try { await sb.rpc('marcar_visto', params: {'p_chave': 'aovivo'}); } catch (_) {}
+    carregarNotif();
+    try {
+      final p = await sb.from('perfis').select('apelido, tipo, foto_perfil').eq('id', eu).maybeSingle();
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => VerAoVivo(autor: {'autor': eu, 'apelido': p?['apelido'] ?? '', 'tipo': p?['tipo'], 'foto_perfil': p?['foto_perfil'], 'eu': true})));
+    } catch (_) { if (mounted) aviso(context, 'Não foi possível abrir agora.'); }
+    carregarNotif();
+  }
+
+  Widget _linha(IconData ic, String t, VoidCallback f, {int badge = 0}) => InkWell(
         onTap: f,
         child: Container(
           margin: const EdgeInsets.fromLTRB(8, 6, 8, 0),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
-          child: Row(children: [Icon(ic, color: ouro, size: 28), const SizedBox(width: 14), Text(t, style: const TextStyle(fontSize: 16))]),
+          child: Row(children: [Icon(ic, color: ouro, size: 28), const SizedBox(width: 14), Expanded(child: Text(t, style: const TextStyle(fontSize: 16))), if (badge > 0) Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: erro, borderRadius: BorderRadius.circular(10)), child: Text(bolinhaTxt(badge), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)))]),
         ),
       );
 
@@ -190,6 +205,8 @@ class _TelaAtividadeFotosState extends State<TelaAtividadeFotos> {
           ),
           _linha(Icons.photo_camera_outlined, 'Meu Fotolog', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaFotolog()))),
           _linha(Icons.face_retouching_natural, 'Fotos de Rosto', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaFotosRosto()))),
+          ValueListenableBuilder<Map<String, int>>(valueListenable: notif, builder: (_, n, __) => (n['aovivo'] ?? 0) > 0 ? _linha(Icons.bolt, 'Meu Ao Vivo (novidades)', _abrirMeuAoVivo, badge: n['aovivo'] ?? 0) : const SizedBox.shrink()),
+          _linha(Icons.favorite_border, 'Curtidas, comentários e seguidores', () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('ATIVIDADES')), body: const SingleChildScrollView(child: Atividades()))))),
           Container(
             margin: const EdgeInsets.fromLTRB(8, 10, 8, 0),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
