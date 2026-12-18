@@ -11,6 +11,8 @@ import 'planos.dart';
 import 'regras.dart' show perguntarQuem;
 import 'comum.dart';
 import 'conta.dart';
+import 'seguranca.dart';
+import 'ajuda.dart';
 import 'editar.dart';
 import 'social.dart';
 import 'avaliacao.dart';
@@ -103,14 +105,14 @@ class _TelaMenuState extends State<TelaMenu> {
     ];
     final config = <_Item>[
       _Item(Icons.edit_outlined, 'Editar Meu Perfil', () => _abrir(const EditarPerfil())),
-      _Item(Icons.vpn_key_outlined, 'Trocar Senha', () => _abrir(const TelaSeguranca())),
-      _Item(Icons.pin_outlined, 'Acesso Rápido (código)', () => _abrir(const TelaSeguranca())),
-      _Item(Icons.shield_outlined, 'Privacidade e Segurança', () => _abrir(const TelaSeguranca())),
-      _Item(Icons.smartphone, 'Aparelhos e Acessos', () => _abrir(const TelaSeguranca())),
+      _Item(Icons.vpn_key_outlined, 'Trocar Senha', () => _abrir(const TelaTrocaSenha())),
+      _Item(Icons.pin_outlined, 'Acesso Rápido (código)', () => _abrir(const TelaAcessoRapido())),
+      _Item(Icons.shield_outlined, 'Privacidade e Segurança', () => _abrir(const TelaSegurancaMenu())),
+      _Item(Icons.smartphone, 'Aparelhos e Acessos', () => _abrir(const TelaSeusDispositivos())),
       _Item(Icons.block, 'Perfis Bloqueados', () => _abrir(const TelaBloqueados())),
       if (p != null && p!['tipo'] == 'casal') _Item(Icons.person_outline, 'Quem está usando: ${quem == 'ela' ? 'Ela' : quem == 'ele' ? 'Ele' : '—'}', () async { final r = await perguntarQuem(context); if (r != null && mounted) setState(() => quem = r); }),
       _Item(Icons.rule, 'Informativos', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/regras.html'), mode: LaunchMode.externalApplication)),
-      _Item(Icons.help_outline, 'Ajuda', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/suporte.html#faq'), mode: LaunchMode.externalApplication)),
+      _Item(Icons.help_outline, 'Ajuda', () => _abrir(const TelaAjuda())),
       if (casas.isNotEmpty) _Item(Icons.storefront_outlined, 'Painel da casa (brindes)', () => _abrir(TelaPainelCasa(casaId: casas.length == 1 ? '${casas.first['id']}' : null))),
       _Item(Icons.support_agent, 'Falar com a Administração', () => _abrir(const TelaSuporte()), chave: 'suporte'),
     ];

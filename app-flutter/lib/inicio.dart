@@ -51,6 +51,7 @@ class _InicioState extends State<Inicio> {
   void _pedido() {
     final v = pedidoCompor.value;
     if (v == 0 || !mounted) return;
+    if (v == 4) { pedidoCompor.value = 0; _menuPostar(); return; }
     if (v == 3) {
       if (widget.modo != 'seguindo') return;
       pedidoCompor.value = 0;

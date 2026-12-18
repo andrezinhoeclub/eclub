@@ -49,6 +49,7 @@ class _PortariaState extends State<Portaria> {
           ? Column(mainAxisSize: MainAxisSize.min, children: [const Text('Não foi possível conectar.', style: TextStyle(color: suave)), TextButton(onPressed: ler, child: const Text('Tentar de novo'))])
           : const CircularProgressIndicator(color: ouro)));
     }
+    if (status == 'pausado') return _Pausado(aoReativar: ler);
     if (status == 'suspenso' || status == 'banido') {
       return _Aviso(
         titulo: status == 'banido' ? 'Conta encerrada' : 'Conta suspensa',
@@ -200,5 +201,40 @@ class _TelaVerificarState extends State<TelaVerificar> {
           ],
           if (msg != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(msg!, style: const TextStyle(color: suave))),
         ]),
+      );
+}
+
+/// Perfil pausado: a pessoa entrou de novo e pode reativar.
+class _Pausado extends StatefulWidget {
+  final Future<void> Function() aoReativar;
+  const _Pausado({required this.aoReativar});
+  @override
+  State<_Pausado> createState() => _PausadoState();
+}
+
+class _PausadoState extends State<_Pausado> {
+  bool indo = false;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(child: Center(child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.pause_circle_outline, size: 84, color: Color(0xFFD98A1F)),
+            const SizedBox(height: 10),
+            const Text('Seu perfil está pausado', style: TextStyle(fontSize: 22, color: ouro, fontWeight: FontWeight.w700), textAlign: TextAlign.center),
+            const SizedBox(height: 10),
+            const Text('Ninguém consegue ver o seu perfil e as suas fotos enquanto ele estiver pausado. Quando quiser voltar, é só reativar.', textAlign: TextAlign.center, style: TextStyle(color: suave)),
+            const SizedBox(height: 22),
+            FilledButton(
+              onPressed: indo ? null : () async {
+                setState(() => indo = true);
+                try { await sb.rpc('reativar_perfil'); await widget.aoReativar(); } catch (_) { if (mounted) aviso(context, 'Não foi possível reativar agora.'); }
+                if (mounted) setState(() => indo = false);
+              },
+              child: Text(indo ? 'Reativando…' : 'Reativar meu perfil'),
+            ),
+            TextButton(onPressed: () => sb.auth.signOut(), child: const Text('Sair', style: TextStyle(color: suave))),
+          ]),
+        ))),
       );
 }

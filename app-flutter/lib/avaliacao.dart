@@ -596,7 +596,7 @@ class _CartaoFotoState extends State<_CartaoFoto> {
       decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
       clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // foto primeiro, como no CRS
+        // foto primeiro, como combinado
         GestureDetector(onTap: widget.aoAbrir, child: FotoProtegida(caminho: '${f['caminho']}', fit: BoxFit.fitWidth, aoAbrir: widget.aoAbrir)),
         if (lg != null) Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),

@@ -1,6 +1,7 @@
-// Fórum CL nativo (estilo CRS): Tópicos / Textos, Principais / outros, busca, regras, estatísticas, tópico com respostas, criar tópico.
+// Fórum CL nativo (layout da comunidade): Tópicos / Textos, Principais / outros, busca, regras, estatísticas, tópico com respostas, criar tópico.
 import 'package:flutter/material.dart';
 import 'comum.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'social.dart' show PerfilMembro;
 
 Future<List<Map<String, dynamic>>> _lista(String nome, Map<String, dynamic> p) async {
@@ -315,40 +316,111 @@ class TelaTopico extends StatefulWidget {
   State<TelaTopico> createState() => _TelaTopicoState();
 }
 
+String _msgErro(Object e, String padrao) {
+  if (e is PostgrestException && e.message.isNotEmpty && !e.message.contains('function') && !e.message.contains('schema cache')) return e.message;
+  return padrao;
+}
+
+String _dataLonga(String? iso) {
+  final d = DateTime.tryParse(iso ?? '')?.toLocal();
+  if (d == null) return '';
+  String z(int n) => n.toString().padLeft(2, '0');
+  return '${z(d.day)}/${z(d.month)}/${d.year} às ${z(d.hour)}:${z(d.minute)}h';
+}
+
 class _TelaTopicoState extends State<TelaTopico> {
+  static const _por = 20;
   Map<String, dynamic>? t;
   List<Map<String, dynamic>> resp = [];
-  bool carregando = true, enviando = false;
-  final txt = TextEditingController();
+  bool carregando = true, abrirTexto = false, mostrarTopo = false, primeira = true;
+  int pagina = 0;
+  final rolagem = ScrollController();
   final eu = sb.auth.currentUser!.id;
 
-  @override
-  void initState() { super.initState(); carregar(); }
+  int get paginas => resp.isEmpty ? 1 : ((resp.length + _por - 1) ~/ _por);
 
-  Future<void> carregar() async {
+  @override
+  void initState() {
+    super.initState();
+    rolagem.addListener(() {
+      final v = rolagem.hasClients && rolagem.offset > 420;
+      if (v != mostrarTopo && mounted) setState(() => mostrarTopo = v);
+    });
+    carregar();
+  }
+
+  @override
+  void dispose() { rolagem.dispose(); super.dispose(); }
+
+  Future<void> carregar({bool irFim = false}) async {
     try {
       final r = await _lista('forum_topico', {'p_id': widget.id});
       t = r.isNotEmpty ? r.first : null;
-      resp = await _lista('forum_respostas', {'p_topico': widget.id, 'p_depois': 0});
+      try {
+        resp = await _lista('forum_respostas2', {'p_topico': widget.id, 'p_depois': 0});
+      } catch (_) {
+        resp = await _lista('forum_respostas', {'p_topico': widget.id, 'p_depois': 0});
+      }
+      if (primeira || irFim) { pagina = paginas - 1; primeira = false; }
+      if (pagina > paginas - 1) pagina = paginas - 1;
     } catch (_) {}
     if (mounted) setState(() => carregando = false);
   }
 
-  Future<void> responder() async {
-    final s = txt.text.trim();
-    if (s.length < 2) return;
-    setState(() => enviando = true);
-    try {
-      await sb.rpc('forum_responder', params: {'p_topico': widget.id, 'p_texto': s});
-      txt.clear();
-      await carregar();
-    } catch (_) { if (mounted) aviso(context, 'Não foi possível enviar a resposta.'); }
-    if (mounted) setState(() => enviando = false);
+  void _ir(int p) {
+    setState(() => pagina = p.clamp(0, paginas - 1));
+    if (rolagem.hasClients) rolagem.jumpTo(0);
   }
 
-  Future<void> favoritar() async {
-    final f = !(t!['favorito'] == true);
-    try { await sb.rpc('forum_marcar', params: {'p_topico': widget.id, 'p_favorito': f, 'p_oculto': f ? false : null}); await carregar(); } catch (_) {}
+  Future<void> abrirResposta({Map<String, dynamic>? alvo}) async {
+    final c = TextEditingController();
+    final nomeAlvo = alvo == null ? null : '${alvo['apelido'] ?? 'perfil removido'}';
+    final s = await showModalBottomSheet<String>(
+      context: context, isScrollControlled: true, backgroundColor: cartao,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(14, 14, 14, MediaQuery.of(ctx).viewInsets.bottom + 14),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(alvo == null ? 'Responder ao tópico' : 'Respondendo à postagem de $nomeAlvo', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+          if (alvo != null) Container(
+            width: double.infinity, margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: cartao2, borderRadius: BorderRadius.circular(8), border: Border.all(color: linha)),
+            child: Text('${alvo['texto'] ?? ''}', maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: suave, fontStyle: FontStyle.italic, fontSize: 13)),
+          ),
+          const SizedBox(height: 10),
+          TextField(controller: c, autofocus: true, minLines: 3, maxLines: 8, maxLength: 4000, decoration: const InputDecoration(hintText: 'Sua resposta', border: OutlineInputBorder())),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            const SizedBox(width: 8),
+            FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Responder')),
+          ]),
+        ]),
+      ),
+    );
+    if (s == null || s.length < 2) return;
+    try {
+      try {
+        await sb.rpc('forum_responder2', params: {'p_topico': widget.id, 'p_texto': s, 'p_resposta_a': alvo?['id']});
+      } catch (e) {
+        final m = '$e';
+        if (alvo == null && (m.contains('forum_responder2') || m.contains('PGRST202'))) {
+          await sb.rpc('forum_responder', params: {'p_topico': widget.id, 'p_texto': s});
+        } else { rethrow; }
+      }
+      await carregar(irFim: true);
+      if (mounted && rolagem.hasClients) rolagem.jumpTo(0);
+    } catch (e) { if (mounted) aviso(context, _msgErro(e, 'Não foi possível enviar a resposta.')); }
+  }
+
+  Future<void> marcar({bool? favorito, bool? oculto, String? ok}) async {
+    try { await sb.rpc('forum_marcar', params: {'p_topico': widget.id, 'p_favorito': favorito, 'p_oculto': oculto}); if (ok != null && mounted) aviso(context, ok); await carregar(); } catch (_) { if (mounted) aviso(context, 'Não foi possível agora.'); }
+  }
+
+  Future<void> votar(Map<String, dynamic> r, int v) async {
+    try {
+      final x = await sb.rpc('forum_votar', params: {'p_post': r['id'], 'p_voto': v});
+      final l = x is List && x.isNotEmpty ? x.first : x;
+      if (l is Map && mounted) setState(() { r['concordo'] = l['concordo']; r['discordo'] = l['discordo']; r['meu_voto'] = l['meu_voto']; });
+    } catch (e) { if (mounted) aviso(context, _msgErro(e, 'Não foi possível registrar agora.')); }
   }
 
   Future<void> apagarResposta(int id) async {
@@ -368,66 +440,175 @@ class _TelaTopicoState extends State<TelaTopico> {
     try { await sb.rpc('abrir_chamado', params: {'p_assunto': 'Denúncia de perfil ou golpe', 'p_texto': 'Denúncia no Fórum. Tópico #${widget.id}. Perfil: $nome. Trecho: $trecho'}); if (mounted) aviso(context, 'Denúncia enviada. Obrigado por cuidar da comunidade.'); } catch (_) { if (mounted) aviso(context, 'Não foi possível denunciar agora.'); }
   }
 
-  Widget bolha(Map<String, dynamic> r, {bool abertura = false}) {
+  static const _azul = Color(0xFF4A8FD8), _rosa = Color(0xFFE0457B), _roxo = Color(0xFFB04BC8);
+
+  List<InlineSpan> _sexos(Object? tipo, Object? s1, Object? s2) => [
+        for (final s in [s1, if ('$tipo' == 'casal') s2]) if (s != null) TextSpan(text: '$s' == 'M' ? '♂ ' : '♀ ', style: TextStyle(color: '$s' == 'M' ? _azul : _rosa, fontWeight: FontWeight.w700)),
+      ];
+
+  Color _corNome(Object? tipo) => '$tipo' == 'solteiro' ? _azul : '$tipo' == 'solteira' ? _roxo : suave;
+
+  Widget _post(Map<String, dynamic> r) {
     final autor = r['autor'] as String?;
     final nome = '${r['apelido'] ?? 'perfil removido'}';
+    final uf = '${r['uf'] ?? ''}'.trim();
+    final tem = r['resposta_a'] != null && r['cit_texto'] != null;
+    final meu = r['meu_voto'] is num ? (r['meu_voto'] as num).toInt() : 0;
+    final conc = r['concordo'] is num ? (r['concordo'] as num).toInt() : 0;
+    final disc = r['discordo'] is num ? (r['discordo'] as num).toInt() : 0;
+    final cuf = '${r['cit_uf'] ?? ''}'.trim();
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: abertura ? cartao2 : cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
+      margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Avatar(caminho: r['foto_perfil'] as String?, apelido: nome, tam: 32),
-          const SizedBox(width: 8),
-          Expanded(child: Text('$nome${r['uf'] != null ? ' . ${r['uf']}' : ''}  ·  ${tempo(r['criado_em'] as String?)}', style: const TextStyle(color: suave, fontSize: 12))),
-          if (autor != null && autor != eu)
-            PopupMenuButton<String>(
-              icon: const Icon(Icons.more_vert, size: 18, color: suave),
-              onSelected: (v) => v == 'd' ? denunciar(nome, '${r['texto'] ?? r['conteudo'] ?? ''}') : bloquear(autor, nome),
-              itemBuilder: (_) => const [PopupMenuItem(value: 'd', child: Text('Denunciar à administração')), PopupMenuItem(value: 'b', child: Text('Bloquear este perfil'))],
-            ),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          GestureDetector(
+            onTap: autor == null ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: autor))),
+            child: Stack(children: [
+              Avatar(caminho: r['foto_perfil'] as String?, apelido: nome, tam: 54),
+              if (r['online'] == true) Positioned(bottom: 0, left: 0, child: Container(width: 13, height: 13, decoration: BoxDecoration(color: const Color(0xFF2F9E44), shape: BoxShape.circle, border: Border.all(color: cartao, width: 2)))),
+            ]),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text.rich(TextSpan(children: [..._sexos(r['tipo'], r['sexo_1'], r['sexo_2']), TextSpan(text: nome, style: TextStyle(color: _corNome(r['tipo']), fontWeight: FontWeight.w700)), if (uf.isNotEmpty) TextSpan(text: ' . $uf', style: TextStyle(color: _corNome(r['tipo']), fontWeight: FontWeight.w600, fontSize: 14))]), style: const TextStyle(fontSize: 16.5)),
+            const SizedBox(height: 2),
+            Text('${r['topicos_autor'] ?? 0} ${(r['topicos_autor'] ?? 0) == 1 ? 'Tópico' : 'Tópicos'} • ${_milhar(r['posts_autor'] ?? 0)} Postagens', style: const TextStyle(color: suave, fontSize: 13)),
+          ])),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, size: 18, color: suave),
+            onSelected: (v) {
+              if (v == 'd') { denunciar(nome, '${r['texto'] ?? ''}'); }
+              else if (v == 'b') { bloquear(autor!, nome); }
+              else if (v == 'a') { apagarResposta((r['id'] as num).toInt()); }
+            },
+            itemBuilder: (_) => [
+              if (autor != null && autor != eu) const PopupMenuItem(value: 'd', child: Text('Denunciar à administração')),
+              if (autor != null && autor != eu) const PopupMenuItem(value: 'b', child: Text('Bloquear este perfil')),
+              if (r['posso_apagar'] == true) const PopupMenuItem(value: 'a', child: Text('Apagar esta resposta')),
+            ],
+          ),
         ]),
-        const SizedBox(height: 6),
-        Text('${r['texto'] ?? ''}'),
-        if (!abertura && r['posso_apagar'] == true)
-          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => apagarResposta((r['id'] as num).toInt()), child: const Text('apagar', style: TextStyle(color: suave, fontSize: 12)))),
+        if (tem) Container(
+          width: double.infinity, margin: const EdgeInsets.only(top: 10), padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: cartao2, borderRadius: BorderRadius.circular(8), border: Border.all(color: linha)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('em resposta à postagem de', style: TextStyle(color: suave, fontSize: 12)),
+            Text.rich(TextSpan(children: [..._sexos(r['cit_tipo'], r['cit_sexo_1'], r['cit_sexo_2']), TextSpan(text: '${r['cit_apelido'] ?? 'perfil removido'}', style: TextStyle(color: _corNome(r['cit_tipo']), fontWeight: FontWeight.w700)), if (cuf.isNotEmpty) TextSpan(text: ' . $cuf', style: TextStyle(color: _corNome(r['cit_tipo']), fontWeight: FontWeight.w600, fontSize: 13))]), style: const TextStyle(fontSize: 14.5)),
+            const SizedBox(height: 4),
+            Text('${r['cit_texto']}', maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(color: suave, fontStyle: FontStyle.italic, fontSize: 13.5)),
+            const SizedBox(height: 4),
+            Text('postado em ${_dataLonga(r['cit_em'] as String?)} .', style: const TextStyle(color: suave, fontSize: 11.5)),
+          ]),
+        ),
+        const SizedBox(height: 10),
+        Text('${r['texto'] ?? ''}', style: const TextStyle(fontSize: 15.5, height: 1.35)),
+        const SizedBox(height: 8),
+        Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text('Postado em ${_dataLonga(r['criado_em'] as String?)} . ', style: const TextStyle(color: suave, fontSize: 12)),
+          if (!(t?['fechado'] == true && t?['sou_admin'] != true)) InkWell(onTap: () => abrirResposta(alvo: r), child: const Text('Responder', style: TextStyle(color: ouro, fontSize: 12.5, fontWeight: FontWeight.w700))),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          _voto('Concordo', conc, meu == 1, Icons.thumb_up_alt_outlined, const Color(0xFF2F9E44), () => votar(r, 1)),
+          Container(width: 1, height: 22, color: linha, margin: const EdgeInsets.symmetric(horizontal: 6)),
+          _voto('Discordo', disc, meu == -1, Icons.thumb_down_alt_outlined, const Color(0xFFD0342C), () => votar(r, -1)),
+        ]),
       ]),
     );
   }
+
+  Widget _voto(String rot, int n, bool ativo, IconData ic, Color cor, VoidCallback f) => InkWell(
+        onTap: f,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6), child: Row(children: [
+          Icon(ic, size: 20, color: cor),
+          const SizedBox(width: 6),
+          Text(rot, style: TextStyle(color: cor, fontWeight: ativo ? FontWeight.w900 : FontWeight.w700, fontSize: 14.5, decoration: ativo ? TextDecoration.underline : null)),
+          if (n > 0) Container(margin: const EdgeInsets.only(left: 6), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1), decoration: BoxDecoration(color: cor, borderRadius: BorderRadius.circular(5)), child: Text('$n', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800))),
+        ])),
+      );
+
+  Widget _controles(bool fechado) => Container(
+        margin: const EdgeInsets.symmetric(vertical: 8), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+        child: Row(children: [
+          if (!fechado) FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF3B6FA0), foregroundColor: Colors.white, minimumSize: const Size(0, 38)), onPressed: () => abrirResposta(), child: const Text('Responder', style: TextStyle(fontWeight: FontWeight.w700))),
+          const Spacer(),
+          IconButton(visualDensity: VisualDensity.compact, onPressed: pagina > 0 ? () => _ir(0) : null, icon: const Icon(Icons.first_page)),
+          IconButton(visualDensity: VisualDensity.compact, onPressed: pagina > 0 ? () => _ir(pagina - 1) : null, icon: const Icon(Icons.chevron_left)),
+          Text('pág. ${pagina + 1} de $paginas', style: const TextStyle(color: suave, fontSize: 13)),
+          IconButton(visualDensity: VisualDensity.compact, onPressed: pagina < paginas - 1 ? () => _ir(pagina + 1) : null, icon: const Icon(Icons.chevron_right)),
+          IconButton(visualDensity: VisualDensity.compact, onPressed: pagina < paginas - 1 ? () => _ir(paginas - 1) : null, icon: const Icon(Icons.last_page)),
+        ]),
+      );
 
   @override
   Widget build(BuildContext context) {
     final d = t;
     final fechado = d?['fechado'] == true && d?['sou_admin'] != true;
+    final ini = pagina * _por;
+    final visiveis = resp.length <= ini ? <Map<String, dynamic>>[] : resp.sublist(ini, (ini + _por) > resp.length ? resp.length : ini + _por);
     return Scaffold(
-      appBar: AppBar(backgroundColor: cartao, title: const Text('Fórum CL'), actions: [
-        if (d != null) IconButton(onPressed: favoritar, icon: Icon(d['favorito'] == true ? Icons.star : Icons.star_border, color: ouro), tooltip: 'Favorito'),
-      ]),
+      appBar: AppBar(backgroundColor: cartao, title: const Text('TÓPICO DO FÓRUM')),
       body: carregando
           ? const Center(child: CircularProgressIndicator(color: ouro))
           : d == null
               ? const Center(child: Text('Tópico não encontrado.', style: TextStyle(color: suave)))
-              : Column(children: [
-                  Expanded(
-                    child: ListView(padding: const EdgeInsets.all(12), children: [
-                      Text('${d['fixo'] == true ? '📌 ' : ''}${d['titulo']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 8),
-                      bolha(d, abertura: true),
-                      Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${resp.length} ${resp.length == 1 ? 'resposta' : 'respostas'}', style: const TextStyle(color: ouro))),
-                      if (d['fechado'] == true) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('🔒 Tópico fechado pela administração.', style: TextStyle(color: suave))),
-                      for (final r in resp) bolha(r),
-                    ]),
-                  ),
-                  if (!fechado)
-                    SafeArea(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
-                        child: Row(children: [
-                          Expanded(child: TextField(controller: txt, minLines: 1, maxLines: 4, decoration: const InputDecoration(hintText: 'Sua resposta', isDense: true))),
-                          IconButton(onPressed: enviando ? null : responder, icon: const Icon(Icons.send, color: ouro)),
+              : Stack(children: [
+                  RefreshIndicator(
+                    color: ouro,
+                    onRefresh: carregar,
+                    child: ListView(controller: rolagem, padding: const EdgeInsets.fromLTRB(10, 10, 10, 24), children: [
+                      InkWell(
+                        onTap: () => setState(() => abrirTexto = !abrirTexto),
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Row(children: [
+                              const Text('💬', style: TextStyle(fontSize: 22)),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text('${d['fixo'] == true ? '📌 ' : ''}${d['titulo']}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
+                              Icon(abrirTexto ? Icons.expand_less : Icons.expand_more, color: suave),
+                            ]),
+                            if (abrirTexto) ...[
+                              const SizedBox(height: 10),
+                              Text('${d['apelido'] ?? 'perfil removido'}${'${d['uf'] ?? ''}'.isNotEmpty ? ' . ${d['uf']}' : ''} • ${_dataLonga(d['criado_em'] as String?)}', style: const TextStyle(color: suave, fontSize: 12)),
+                              const SizedBox(height: 6),
+                              Text('${d['texto'] ?? ''}', style: const TextStyle(fontSize: 15, height: 1.35)),
+                            ],
+                          ]),
+                        ),
+                      ),
+                      Container(
+                        margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.symmetric(vertical: 4),
+                        decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+                        child: Column(children: [
+                          ListTile(dense: true, leading: Icon(d['favorito'] == true ? Icons.star : Icons.star_border, color: ouro), title: Text(d['favorito'] == true ? 'Remover dos Favoritos' : 'Adicionar aos Favoritos'), onTap: () => marcar(favorito: !(d['favorito'] == true), oculto: d['favorito'] == true ? null : false, ok: d['favorito'] == true ? 'Removido dos favoritos' : 'Adicionado aos favoritos')),
+                          ListTile(dense: true, leading: Icon(Icons.block, color: d['oculto'] == true ? suave : erro), title: Text(d['oculto'] == true ? 'Reexibir Tópico' : 'Ocultar Tópico'), onTap: () => marcar(favorito: d['oculto'] == true ? null : false, oculto: !(d['oculto'] == true), ok: d['oculto'] == true ? 'Tópico volta para Principais' : 'Tópico movido para outros')),
                         ]),
                       ),
-                    ),
+                      if (d['fechado'] == true) const Padding(padding: EdgeInsets.only(top: 8), child: Text('🔒 Tópico fechado pela administração.', style: TextStyle(color: suave))),
+                      _controles(fechado),
+                      if (visiveis.isEmpty) const Padding(padding: EdgeInsets.all(30), child: Text('Ainda não há respostas. Seja o primeiro a responder!', textAlign: TextAlign.center, style: TextStyle(color: suave))),
+                      for (final r in visiveis) _post(r),
+                      if (visiveis.isNotEmpty) _controles(fechado),
+                    ]),
+                  ),
+                  if (mostrarTopo) Positioned(top: 0, left: 0, right: 0, child: Material(color: cartao, elevation: 4, child: InkWell(
+                    onTap: () => rolagem.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOut),
+                    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8), child: Row(children: [
+                      const Text('💬', style: TextStyle(fontSize: 24)),
+                      const SizedBox(width: 10),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${d['titulo']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                        Text('Página ${pagina + 1} de $paginas', style: const TextStyle(color: suave, fontSize: 11.5)),
+                      ])),
+                      const Text('TOPO', style: TextStyle(color: ouro, fontWeight: FontWeight.w800, fontSize: 12)),
+                      const Icon(Icons.keyboard_arrow_up, color: ouro),
+                    ])),
+                  ))),
                 ]),
     );
   }

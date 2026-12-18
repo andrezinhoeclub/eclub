@@ -333,7 +333,7 @@ class _ConversaChamadoState extends State<ConversaChamado> {
 }
 
 // ------------------------------------------------------------ Convites
-/// Dados do convidado (como no CRS): quem convida declara o perfil e como conhece a pessoa.
+/// Dados do convidado (layout da comunidade): quem convida declara o perfil e como conhece a pessoa.
 class _DadosConv {
   String? tipo, uf, encontros, onde;
   bool get ok => tipo != null && uf != null && encontros != null && onde != null;
@@ -439,7 +439,7 @@ class _TelaConvitesState extends State<_TelaConviteEmail> {
       );
 }
 
-// ---- Convidar amigo: modos de envio (estilo CRS) ----
+// ---- Convidar amigo: modos de envio (layout da comunidade) ----
 class TelaConvites extends StatelessWidget {
   const TelaConvites({super.key});
   @override
@@ -472,4 +472,274 @@ class TelaConvites extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// "Troca de Senha": o link para criar senha nova vai só para o e-mail de cadastro.
+class TelaTrocaSenha extends StatefulWidget {
+  const TelaTrocaSenha({super.key});
+  @override
+  State<TelaTrocaSenha> createState() => _TelaTrocaSenhaState();
+}
+
+class _TelaTrocaSenhaState extends State<TelaTrocaSenha> {
+  bool enviando = false, enviado = false;
+  String? erroMsg;
+
+  String _mascara(String e) {
+    final i = e.indexOf('@');
+    if (i < 1) return e;
+    final u = e.substring(0, i), d = e.substring(i);
+    if (u.length <= 3) return '${u[0]}${'*' * (u.length - 1)}$d';
+    return '${u.substring(0, 2)}${'*' * (u.length - 3)}${u[u.length - 1]}$d';
+  }
+
+  Future<void> _enviar() async {
+    final email = sb.auth.currentUser?.email;
+    if (email == null) return;
+    setState(() { enviando = true; erroMsg = null; });
+    try {
+      await sb.auth.resetPasswordForEmail(email, redirectTo: '${_siteConta}entrar.html');
+      if (mounted) setState(() { enviado = true; enviando = false; });
+    } catch (_) {
+      if (mounted) setState(() { erroMsg = 'Não foi possível enviar agora. Tente de novo em alguns minutos.'; enviando = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final email = sb.auth.currentUser?.email ?? '';
+    return Scaffold(
+      appBar: AppBar(backgroundColor: cartao, title: const Text('REDEFINIÇÃO DE SENHA', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .5))),
+      body: ListView(padding: const EdgeInsets.fromLTRB(22, 28, 22, 24), children: [
+        const Center(child: Icon(Icons.vpn_key_outlined, size: 84, color: suave)),
+        const SizedBox(height: 8),
+        const Text('TROCA DE SENHA', textAlign: TextAlign.center, style: TextStyle(fontSize: 32, fontWeight: FontWeight.w500)),
+        const SizedBox(height: 4),
+        const Text('Atenção às informações abaixo:', textAlign: TextAlign.center, style: TextStyle(color: suave)),
+        const SizedBox(height: 22),
+        const Text('O seu usuário (login) e o seu e-mail de cadastro são', textAlign: TextAlign.center, style: TextStyle(color: suave)),
+        const SizedBox(height: 2),
+        Text(_mascara(email), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
+        const SizedBox(height: 22),
+        if (enviado) ...[
+          const Text('Enviamos o link para o seu e-mail ✓', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+          const SizedBox(height: 6),
+          const Text('Abra o e-mail e toque no link para criar a senha nova. Se não achar, veja também a caixa de spam.', textAlign: TextAlign.center, style: TextStyle(color: suave)),
+        ] else ...[
+          const Text('Vamos enviar o link de redefinição da sua senha para o seu e-mail de cadastro. Deseja enviar agora?', textAlign: TextAlign.center, style: TextStyle(color: suave)),
+          if (erroMsg != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(erroMsg!, textAlign: TextAlign.center, style: const TextStyle(color: erro))),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: enviando ? null : _enviar, style: FilledButton.styleFrom(minimumSize: const Size(double.infinity, 50)), child: Text(enviando ? 'Enviando…' : 'LINK para o meu e-mail')),
+        ],
+        const SizedBox(height: 10),
+        OutlinedButton(onPressed: () => Navigator.pop(context), style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 50)), child: const Text('voltar')),
+      ]),
+    );
+  }
+}
+
+String _dataHora(String? iso) {
+  final d = DateTime.tryParse('$iso')?.toLocal();
+  if (d == null) return '';
+  String z(int n) => n.toString().padLeft(2, '0');
+  return '${z(d.day)}/${z(d.month)}/${d.year} às ${z(d.hour)}:${z(d.minute)}h';
+}
+
+String _nomeDisp(String ua) {
+  final tipo = RegExp('iPhone|Android.*Mobile|Mobile').hasMatch(ua) ? 'Celular' : RegExp('iPad|Tablet|Android').hasMatch(ua) ? 'Tablet' : 'Computador';
+  final so = ua.contains('Android') ? 'Android' : ua.contains('iPhone') || ua.contains('iPad') ? 'iOS' : ua.contains('Windows') ? 'Windows' : ua.contains('Mac OS') ? 'Mac' : '';
+  return [tipo, so].where((e) => e.isNotEmpty).join(' · ');
+}
+
+// ------------------------------------------------------------ Acesso Rápido
+class TelaAcessoRapido extends StatefulWidget {
+  const TelaAcessoRapido({super.key});
+  @override
+  State<TelaAcessoRapido> createState() => _TelaAcessoRapidoState();
+}
+
+class _TelaAcessoRapidoState extends State<TelaAcessoRapido> {
+  Map<String, dynamic>? p;
+  bool temCodigo = false, coroa = false;
+
+  @override
+  void initState() { super.initState(); _carregar(); }
+
+  Future<void> _carregar() async {
+    try {
+      final r = await sb.from('perfis_publicos').select('numero, apelido, tipo, sexo_1, sexo_2, foto_perfil').eq('id', sb.auth.currentUser!.id).maybeSingle();
+      if (mounted) setState(() => p = r == null ? null : Map<String, dynamic>.from(r));
+    } catch (_) {}
+    try {
+      final r = await sb.rpc('estado_sessao');
+      final l = (r is List && r.isNotEmpty) ? r.first : r;
+      if (mounted) setState(() => temCodigo = l is Map && l['tem_codigo'] == true);
+    } catch (_) {}
+    try {
+      final r = await sb.rpc('minha_assinatura');
+      final l = (r is List && r.isNotEmpty) ? r.first : r;
+      if (mounted && l is Map) setState(() => coroa = l['ativa'] == true && l['isento'] != true && l['admin'] != true);
+    } catch (_) {}
+  }
+
+  Future<void> _ir(Widget t) async { await Navigator.push(context, MaterialPageRoute(builder: (_) => t)); _carregar(); }
+
+  Widget _linha(String t, String sub, VoidCallback? f) => Column(children: [
+        InkWell(
+          onTap: f,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(t, style: TextStyle(fontSize: 17, color: f == null ? suave : null)),
+                Text(sub, style: const TextStyle(color: suave, fontSize: 12.5)),
+              ])),
+              if (f != null) const Icon(Icons.chevron_right, color: suave),
+            ]),
+          ),
+        ),
+        const Divider(height: 1, color: linha),
+      ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final nome = '${p?['apelido'] ?? ''}';
+    return Scaffold(
+      appBar: AppBar(backgroundColor: cartao, title: const Text('ACESSO RÁPIDO', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .5))),
+      body: ListView(children: [
+        ListTile(
+          leading: Avatar(caminho: p?['foto_perfil'] as String?, apelido: nome, tam: 46, emoji: p?['tipo'] == 'casal' ? '💑' : p?['tipo'] == 'solteira' ? '👩' : '👨'),
+          title: Text.rich(TextSpan(children: [
+            for (final sx in [p?['sexo_1'], if (p?['tipo'] == 'casal') p?['sexo_2']]) if (sx != null) TextSpan(text: '${sx == 'M' ? '♂' : '♀'} ', style: TextStyle(color: sx == 'M' ? const Color(0xFF4A8FD8) : const Color(0xFFE0457B), fontWeight: FontWeight.w700)),
+            TextSpan(text: nome, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ]), maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: Text('${p?['numero'] != null ? 'CL ${p!['numero']}' : ''}${coroa ? ' 👑' : ''}', style: const TextStyle(color: suave, fontSize: 13)),
+        ),
+        const Divider(height: 1, color: linha),
+        const Padding(padding: EdgeInsets.fromLTRB(16, 14, 16, 8), child: Text('CONFIGURAÇÕES', style: TextStyle(color: suave, fontSize: 12.5))),
+        const Divider(height: 1, color: linha),
+        _linha('Cadastrar esse Dispositivo', 'este dispositivo já está cadastrado', null),
+        _linha('Dispositivos Cadastrados', 'lista dos dispositivos cadastrados...', () => _ir(const TelaSeusDispositivos())),
+        _linha(temCodigo ? 'Alterar Código de Acesso' : 'Criar Código de Acesso', temCodigo ? 'alterará seu código de acesso rápido...' : 'crie um código de 4 números para entrar mais rápido...', () => _ir(TelaAlteracaoCodigo(temCodigo: temCodigo))),
+      ]),
+    );
+  }
+}
+
+// ------------------------------------------------------------ Seus dispositivos
+class TelaSeusDispositivos extends StatefulWidget {
+  const TelaSeusDispositivos({super.key});
+  @override
+  State<TelaSeusDispositivos> createState() => _TelaSeusDispositivosState();
+}
+
+class _TelaSeusDispositivosState extends State<TelaSeusDispositivos> {
+  List<Map<String, dynamic>> itens = [];
+  bool carregando = true;
+
+  @override
+  void initState() { super.initState(); _carregar(); }
+
+  Future<void> _carregar() async {
+    try { itens = await _rows('meus_aparelhos'); } catch (_) {}
+    if (mounted) setState(() => carregando = false);
+  }
+
+  Future<bool> _confirma(String t, String msg, String ok) async =>
+      await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(t), content: Text(msg), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')), TextButton(onPressed: () => Navigator.pop(c, true), child: Text(ok, style: const TextStyle(color: erro)))])) == true;
+
+  Future<void> _apagar(Map<String, dynamic> a) async {
+    if (!await _confirma('Apagar dispositivo', 'Esse dispositivo não terá mais Acesso Rápido ao seu perfil.', 'Apagar')) return;
+    try { await sb.rpc('desconectar_aparelho', params: {'p_id': a['id']}); } catch (_) { if (mounted) aviso(context, 'Não foi possível apagar.'); }
+    _carregar();
+  }
+
+  Future<void> _apagarTodos() async {
+    if (!await _confirma('Apagar todos os dispositivos', 'Todos os outros dispositivos deixam de ter Acesso Rápido ao seu perfil. Este aparelho continua conectado.', 'Apagar todos')) return;
+    try { await sb.rpc('desconectar_aparelho', params: {'p_id': null}); } catch (_) { if (mounted) aviso(context, 'Não foi possível apagar.'); }
+    _carregar();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(backgroundColor: cartao, title: const Text('SEUS DISPOSITIVOS', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .5))),
+        body: carregando
+            ? const Center(child: CircularProgressIndicator(color: ouro))
+            : ListView(children: [
+                const Padding(padding: EdgeInsets.fromLTRB(16, 14, 16, 12), child: Text('Apague dispositivos para que eles não tenham mais Acesso Rápido ao seu perfil', textAlign: TextAlign.center, style: TextStyle(color: suave, fontSize: 13))),
+                const Divider(height: 1, color: linha),
+                const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 8), child: Text('SEUS DISPOSITIVOS CADASTRADOS', style: TextStyle(color: suave, fontSize: 12.5))),
+                const Divider(height: 1, color: linha),
+                if (itens.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Nenhum dispositivo listado.', textAlign: TextAlign.center, style: TextStyle(color: suave))),
+                for (final a in itens) ...[
+                  ListTile(
+                    leading: Icon('${a['aparelho'] ?? ''}'.contains('Android') ? Icons.android : Icons.smartphone, size: 34, color: suave),
+                    title: Text('${a['este'] == true ? 'Este aparelho · ' : ''}${_nomeDisp('${a['aparelho'] ?? ''}')}', style: const TextStyle(fontSize: 16)),
+                    subtitle: Text('último acesso em ${_dataHora(a['ultimo_uso'] as String?)}', style: const TextStyle(color: suave, fontSize: 12.5)),
+                    trailing: a['este'] == true ? null : IconButton(icon: const Icon(Icons.close, color: erro), onPressed: () => _apagar(a)),
+                  ),
+                  const Divider(height: 1, color: linha),
+                ],
+                if (itens.any((a) => a['este'] != true)) ...[
+                  Padding(padding: const EdgeInsets.fromLTRB(16, 18, 16, 8), child: FilledButton(onPressed: _apagarTodos, style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB3202B), foregroundColor: Colors.white, minimumSize: const Size(double.infinity, 48)), child: const Text('Apagar Todos os Dispositivos'))),
+                  const Padding(padding: EdgeInsets.symmetric(horizontal: 24), child: Text('Ao apagar todos os dispositivos, não será mais possível usar o Acesso Rápido a partir deles.', textAlign: TextAlign.center, style: TextStyle(color: suave, fontSize: 12.5))),
+                ],
+                const SizedBox(height: 24),
+              ]),
+      );
+}
+
+// ------------------------------------------------------------ Alteração de código
+class TelaAlteracaoCodigo extends StatefulWidget {
+  final bool temCodigo;
+  const TelaAlteracaoCodigo({super.key, required this.temCodigo});
+  @override
+  State<TelaAlteracaoCodigo> createState() => _TelaAlteracaoCodigoState();
+}
+
+class _TelaAlteracaoCodigoState extends State<TelaAlteracaoCodigo> {
+  bool seguiu = false, salvando = false;
+  final c1 = TextEditingController(), c2 = TextEditingController();
+
+  Future<void> _salvar() async {
+    final a = c1.text.trim(), b = c2.text.trim();
+    if (!RegExp(r'^\d{4}$').hasMatch(a)) { aviso(context, 'Digite 4 números.'); return; }
+    if (a != b) { aviso(context, 'Os dois códigos estão diferentes.'); return; }
+    setState(() => salvando = true);
+    try {
+      await sb.rpc('definir_codigo', params: {'p_codigo': a});
+      if (mounted) { aviso(context, 'Código salvo ✓'); Navigator.pop(context); }
+    } catch (_) { if (mounted) { aviso(context, 'Não foi possível salvar o código.'); setState(() => salvando = false); } }
+  }
+
+  Future<void> _remover() async {
+    try { await sb.rpc('remover_codigo'); if (mounted) { aviso(context, 'Código removido.'); Navigator.pop(context); } } catch (_) { if (mounted) aviso(context, 'Não foi possível remover.'); }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(backgroundColor: cartao, title: const Text('ALTERAÇÃO DE CÓDIGO', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .5))),
+        body: ListView(padding: const EdgeInsets.fromLTRB(22, 22, 22, 24), children: [
+          if (!seguiu) ...[
+            Text(widget.temCodigo ? 'Ao alterar seu Código de Acesso Rápido, o novo código deverá ser utilizado em todos os seus dispositivos cadastrados para acessar o app.' : 'O Código de Acesso Rápido destranca o app sem digitar e-mail e senha, depois de um tempo sem uso.', textAlign: TextAlign.center, style: const TextStyle(color: suave, fontSize: 15, height: 1.35)),
+            const SizedBox(height: 14),
+            const Text('Seu Código de Acesso é único para o seu perfil e não um para cada dispositivo.', textAlign: TextAlign.center, style: TextStyle(color: suave, fontSize: 15, height: 1.35)),
+            const SizedBox(height: 14),
+            const Text('Fique atento a isso!', textAlign: TextAlign.center, style: TextStyle(color: suave, fontSize: 15)),
+            const SizedBox(height: 18),
+            FilledButton(onPressed: () => setState(() => seguiu = true), style: FilledButton.styleFrom(minimumSize: const Size(double.infinity, 50)), child: const Text('Prosseguir')),
+          ] else ...[
+            const Text('Digite o novo código de 4 números', textAlign: TextAlign.center, style: TextStyle(fontSize: 16)),
+            const SizedBox(height: 14),
+            TextField(controller: c1, keyboardType: TextInputType.number, obscureText: true, maxLength: 4, textAlign: TextAlign.center, decoration: const InputDecoration(hintText: 'Novo código', counterText: '')),
+            const SizedBox(height: 8),
+            TextField(controller: c2, keyboardType: TextInputType.number, obscureText: true, maxLength: 4, textAlign: TextAlign.center, decoration: const InputDecoration(hintText: 'Repita o código', counterText: '')),
+            const SizedBox(height: 14),
+            FilledButton(onPressed: salvando ? null : _salvar, style: FilledButton.styleFrom(minimumSize: const Size(double.infinity, 50)), child: Text(salvando ? 'Salvando…' : 'Salvar código')),
+            if (widget.temCodigo) TextButton(onPressed: _remover, child: const Text('Remover código', style: TextStyle(color: suave))),
+          ],
+          const SizedBox(height: 10),
+          OutlinedButton(onPressed: () => Navigator.pop(context), style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 50)), child: const Text('voltar')),
+        ]),
+      );
 }

@@ -1,8 +1,10 @@
 // Eventos nativos: agenda, minha agenda, anteriores, criados por mim; detalhe com "Eu vou", conversa e confirmados.
 import 'package:flutter/material.dart';
 import 'comum.dart';
-import 'lugares.dart' show TelaLugares;
+import 'package:geolocator/geolocator.dart';
 import 'eventos_form.dart';
+import 'social.dart' show PerfilMembro;
+import 'radar.dart' show TelaLugar;
 
 Future<List<Map<String, dynamic>>> _rows(String nome, Map<String, dynamic> p) async {
   final r = await sb.rpc(nome, params: p);
@@ -33,22 +35,81 @@ const _diasCurtos = ['DOM','SEG','TER','QUA','QUI','SEX','SÁB'];
 
 class _EventosState extends State<Eventos> {
   late String aba = widget.abaInicial;
-  String uf = '';
+  String uf = '', meuUf = '';
   List<Map<String, dynamic>> itens = [];
-  bool carregando = true;
+  final Map<String, dynamic> dist = {};
+  final rolagem = ScrollController();
+  bool carregando = true, mostrarTopo = false;
+  int? destaqueId;
+  static const _minDestaque = 3;
+  int limite = 10;
   String? erro;
 
   @override
   void initState() {
     super.initState();
-    sb.from('perfis').select('uf').eq('id', sb.auth.currentUser!.id).maybeSingle().then((r) { if (mounted) { uf = '${r?['uf'] ?? ''}'; carregar(); } }, onError: (_) => carregar());
+    rolagem.addListener(() {
+      final v = rolagem.hasClients && rolagem.offset > 380;
+      if (v != mostrarTopo && mounted) setState(() => mostrarTopo = v);
+    });
+    sb.from('perfis').select('uf').eq('id', sb.auth.currentUser!.id).maybeSingle().then((r) { if (mounted) { meuUf = '${r?['uf'] ?? ''}'; uf = meuUf; carregar(); } }, onError: (_) => carregar());
   }
 
+  @override
+  void dispose() { rolagem.dispose(); super.dispose(); }
+
   Future<void> carregar() async {
-    setState(() { carregando = true; erro = null; });
+    setState(() { carregando = true; erro = null; limite = 10; });
     try { itens = await _rows('lista_eventos', {'p_modo': aba, 'p_uf': (uf.isEmpty || aba == 'agenda' || aba == 'meus') ? null : uf}); }
     catch (_) { erro = 'Não foi possível carregar os eventos.'; }
+    if (aba == 'proximos') _ordenar();
     if (mounted) setState(() => carregando = false);
+    _carregarDist();
+  }
+
+  /// Regras da lista: agrupa por dia e ordena pelos confirmados; destaque automático em 3 janelas (24 h, 72 h, 120 h).
+  void _ordenar() {
+    final agora = DateTime.now();
+    DateTime ini(Map<String, dynamic> e) => DateTime.tryParse('${e['inicio']}')?.toLocal() ?? agora;
+    int conf(Map<String, dynamic> e) => (e['confirmados'] as num?)?.toInt() ?? 0;
+    int idDe(Map<String, dynamic> e) => (e['id'] as num?)?.toInt() ?? 0;
+    destaqueId = null;
+    for (final h in const [24, 72, 120]) {
+      final lim = agora.add(Duration(hours: h));
+      final cand = itens.where((e) => '${e['tipo']}' == 'evento' && e['lista'] != 'secreta' && ini(e).isAfter(agora.subtract(const Duration(hours: 2))) && ini(e).isBefore(lim) && conf(e) >= _minDestaque).toList();
+      if (cand.isNotEmpty) {
+        cand.sort((a, b) { final c = conf(b).compareTo(conf(a)); return c != 0 ? c : idDe(a).compareTo(idDe(b)); });
+        destaqueId = idDe(cand.first);
+        break;
+      }
+    }
+    itens.sort((a, b) {
+      final da = ini(a), db = ini(b);
+      final dia = DateTime(da.year, da.month, da.day).compareTo(DateTime(db.year, db.month, db.day));
+      if (dia != 0) return dia;
+      final c = conf(b).compareTo(conf(a));
+      return c != 0 ? c : idDe(a).compareTo(idDe(b));
+    });
+  }
+
+  /// Distância até o lugar de cada evento (só se o GPS já estiver liberado; nunca pede permissão aqui).
+  Future<void> _carregarDist() async {
+    try {
+      if (itens.isEmpty) return;
+      final perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever || perm == LocationPermission.unableToDetermine) return;
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      final p = await Geolocator.getLastKnownPosition() ?? await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.low, timeLimit: Duration(seconds: 6)));
+      final ids = [for (final e in itens) e['id']];
+      final ev = await sb.from('eventos').select('id, lugar').inFilter('id', ids);
+      final lug = await sb.rpc('radar_lugares', params: {'p_lat': p.latitude, 'p_lng': p.longitude, 'p_modo': 'proximos', 'p_cidade': null, 'p_busca': null});
+      final porLugar = {for (final l in (lug as List)) '${(l as Map)['id']}': l['distancia_km']};
+      for (final r in (ev as List)) {
+        final d = porLugar['${(r as Map)['lugar']}'];
+        if (r['lugar'] != null && d != null) dist['${r['id']}'] = d;
+      }
+      if (mounted) setState(() {});
+    } catch (_) {}
   }
 
   String _hora(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}h';
@@ -70,13 +131,13 @@ class _EventosState extends State<Eventos> {
       return 'Ida ${f(d)}${v != null ? ' · volta ${f(v)}' : ''}';
     }
     final dia = _diasLongos[d.weekday % 7];
-    return '${_mesmoDia(d, DateTime.now()) ? 'Hoje, $dia' : dia[0].toUpperCase() + dia.substring(1)}, a partir das ${_hora(d)}';
+    return '${dia[0].toUpperCase()}${dia.substring(1)}, a partir das ${_hora(d)}';
   }
 
-  Widget _selo(String t, {Color cor = const Color(0xFF868E96), bool leve = false}) => Container(
-        padding: EdgeInsets.symmetric(horizontal: leve ? 2 : 8, vertical: 3),
-        decoration: BoxDecoration(color: leve ? null : cor, borderRadius: BorderRadius.circular(5)),
-        child: Text(t, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: leve ? suave : Colors.white)),
+  Widget _selo(String t, Color cor) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(color: cor, borderRadius: BorderRadius.circular(6)),
+        child: Text(t, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
       );
 
   Widget _card(Map<String, dynamic> e, {bool destaque = false}) {
@@ -84,58 +145,49 @@ class _EventosState extends State<Eventos> {
     final d = DateTime.tryParse('${e['inicio']}')?.toLocal();
     final tipo = '${e['tipo']}';
     final ic = tipo == 'viagem' ? '✈️ ' : tipo == 'agenda' ? '📍 ' : '';
-    final onde = [e['endereco'], (e['cidade'] != null && '${e['cidade']}'.isNotEmpty) ? '${e['cidade']}${e['uf'] != null ? ' - ${e['uf']}' : ''}' : null].where((x) => x != null && '$x'.isNotEmpty).join(' · ');
+    final cidadeUf = [if (e['cidade'] != null && '${e['cidade']}'.isNotEmpty) '${e['cidade']}', if (e['uf'] != null && '${e['uf']}'.isNotEmpty) '${e['uf']}'].join(' - ');
+    final onde = [e['endereco'], cidadeUf, 'Brasil'].where((x) => x != null && '$x'.isNotEmpty).join(' - ');
     final conf = (e['confirmados'] as num?)?.toInt() ?? 0, msg = (e['mensagens'] as num?)?.toInt() ?? 0;
-    final futuro = (DateTime.tryParse('${e['fim'] ?? ''}')?.toLocal() ?? (d ?? DateTime.now()).add(const Duration(hours: 8))).isAfter(DateTime.now());
+    final hoje = d != null && _mesmoDia(d, DateTime.now());
+    final km = dist['${e['id']}'];
+    final vou = e['meu_status'] == 'confirmado';
     return InkWell(
       onTap: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => TelaEvento(id: (e['id'] as num).toInt()))); carregar(); },
       child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        decoration: BoxDecoration(color: destaque ? const Color(0xFF211B10) : cartao, border: destaque ? const Border(top: BorderSide(color: ouro, width: 3)) : null),
+        margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: destaque ? ouro : linha, width: destaque ? 1.5 : 1)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (destaque) const Padding(padding: EdgeInsets.fromLTRB(14, 10, 14, 0), child: Text('DESTAQUE DA SEMANA!', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: ouro))),
-          if (capa != null) ConstrainedBox(constraints: const BoxConstraints(maxHeight: 220), child: SizedBox(width: double.infinity, child: reinv(Image.network(capa, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())))),
+          if (capa != null) ClipRRect(borderRadius: BorderRadius.circular(6), child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 130), child: SizedBox(width: double.infinity, child: reinv(Image.network(capa, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()))))),
+          if (destaque) const Padding(padding: EdgeInsets.only(top: 8), child: Text('DESTAQUE DO DIA!', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
           Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.only(top: 8),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (d != null)
                 SizedBox(width: 52, child: Column(children: [
-                  Text(_rotulo(d), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: ouro)),
-                  Text('${d.day}', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-                  Text(_mesesCurtos[d.month - 1], style: const TextStyle(fontSize: 11, color: suave)),
+                  Text(_rotulo(d), style: const TextStyle(fontSize: 11.5, color: suave)),
+                  Text('${d.day}', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w500)),
+                  Text(_mesesCurtos[d.month - 1], style: const TextStyle(fontSize: 12, color: suave)),
                 ])),
               const SizedBox(width: 10),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_quandoTxt(e), style: const TextStyle(color: ouro, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                Text(_quandoTxt(e), style: const TextStyle(color: suave, fontSize: 13)),
                 const SizedBox(height: 2),
-                Text('$ic${e['titulo']}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                if (e['chamada'] != null && '${e['chamada']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text('${e['chamada']}', style: const TextStyle(color: suave, fontSize: 13))),
-                if (e['local'] != null && '${e['local']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text('${e['local']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
-                if (onde.isNotEmpty) Text(onde, style: const TextStyle(color: suave, fontSize: 12.5)),
+                Text('$ic${'${e['titulo']}'.toUpperCase()}', style: const TextStyle(fontSize: 18.5, fontWeight: FontWeight.w500, color: Color(0xFFD9822B))),
+                if (e['chamada'] != null && '${e['chamada']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text('${e['chamada']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: suave, fontSize: 12.5))),
+                if (e['local'] != null && '${e['local']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
+                  Text('${e['local']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+                  if (km is num) Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.place_outlined, size: 15, color: suave), Text('${km < 10 ? km.toStringAsFixed(1).replaceAll('.', ',') : km.round()} km de distância', style: const TextStyle(color: Color(0xFF51B36A), fontSize: 12.5))]),
+                ])),
+                if (onde.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(onde, style: const TextStyle(color: suave, fontSize: 12.5))),
                 const SizedBox(height: 8),
-                Wrap(spacing: 5, runSpacing: 5, children: [
-                  if (e['meu_status'] == 'confirmado') _selo('♥ Eu Vou', cor: const Color(0xFFC77700)),
-                  if (e['meu_status'] == 'pendente') _selo('⏳ Pendente', cor: const Color(0xFFF08C00)),
-                  if (e['lista'] == 'fechada') _selo('Lista Confiável', cor: const Color(0xFF2F9E44)),
-                  if (e['lista'] == 'secreta') _selo('🔒 Secreto', cor: const Color(0xFF495057)),
-                  _selo('$conf ${conf == 1 ? 'Confirmado' : 'Confirmados'}'),
-                  _selo('💬 $msg ${msg == 1 ? 'Mensagem' : 'Mensagens'}', leve: true),
+                Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  if (vou) const Icon(Icons.favorite, color: Color(0xFFD9822B), size: 20),
+                  if (e['meu_status'] == 'pendente') _selo('⏳ Pendente', const Color(0xFFF08C00)),
+                  if (e['lista'] == 'fechada') _selo('Lista Confiável', const Color(0xFF2F9E44)),
+                  if (e['lista'] == 'secreta') _selo('🔒 Secreto', const Color(0xFF495057)),
+                  _selo('$conf ${conf == 1 ? 'Confirmado' : 'Confirmados'}', hoje ? const Color(0xFFD9822B) : const Color(0xFF7A7A7A)),
+                  Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.chat_bubble_outline, size: 15, color: suave), const SizedBox(width: 4), Text('$msg ${msg == 1 ? 'Mensagem' : 'Mensagens'}', style: const TextStyle(color: suave, fontSize: 13))]),
                 ]),
-                if (e['meu_status'] == null && futuro && tipo == 'evento' && e['lista'] != 'secreta')
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(shape: const StadiumBorder(), side: const BorderSide(color: ouro), foregroundColor: ouro, visualDensity: VisualDensity.compact),
-                      onPressed: () async {
-                        try {
-                          final r = await sb.rpc('participar_evento', params: {'p_evento': (e['id'] as num).toInt()});
-                          if (mounted) aviso(context, r == 'pendente' ? 'Pedido enviado! O organizador vai aprovar.' : 'Presença confirmada ✓ Está na sua agenda.');
-                        } catch (_) { if (mounted) aviso(context, 'Não foi possível confirmar agora.'); }
-                        carregar();
-                      },
-                      child: Text(e['lista'] == 'fechada' ? '♥ Pedir para ir' : '♥ Eu vou'),
-                    ),
-                  ),
               ])),
             ]),
           ),
@@ -144,69 +196,117 @@ class _EventosState extends State<Eventos> {
     );
   }
 
-  Widget _atalho(String t, VoidCallback f) => InkWell(
-        onTap: f,
-        child: Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 1), padding: const EdgeInsets.all(14), color: cartao, child: Text(t, style: const TextStyle(fontWeight: FontWeight.w500))),
-      );
+  Widget _caixa(Widget f) => Container(width: double.infinity, margin: const EdgeInsets.only(top: 10), padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)), child: f);
 
   @override
   Widget build(BuildContext context) {
-    const abas = [('proximos', 'Próximos'), ('agenda', 'Agenda'), ('meus', 'Criados'), ('anteriores', 'Anteriores')];
-    final titulo = aba == 'agenda' ? '📅 Minha Agenda' : aba == 'meus' ? '✏️ Criados por mim' : '📅 Agenda';
-    final temDestaque = aba == 'proximos' && itens.isNotEmpty && itens.first['destaque'] == true;
-    final resto = temDestaque ? itens.sublist(1) : itens;
-    final vazio = aba == 'agenda' ? 'Sua agenda está vazia. Confirme presença em um evento.' : aba == 'meus' ? 'Você ainda não criou nenhum evento.' : aba == 'anteriores' ? 'Nenhum evento anterior.' : 'Nenhum evento marcado${uf.isNotEmpty ? ' neste estado' : ''}.';
-    return RefreshIndicator(
-      color: ouro,
-      onRefresh: carregar,
-      child: ListView(padding: const EdgeInsets.only(bottom: 30), children: [
-        _atalho('📅 Minha Agenda', () { aba = 'agenda'; carregar(); }),
-        _atalho('➕ Criar evento, agenda ou viagem', () async { final id = await criarEvento(context); if (id != null) carregar(); }),
-        _atalho('📍 Lugares para Avaliar', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaLugares()))),
-        Container(
-          margin: const EdgeInsets.only(top: 8, bottom: 1),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          color: cartao,
-          child: Row(children: [
-            Expanded(child: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
-            if (aba != 'agenda' && aba != 'meus')
+    final base = itens;
+    final dest = destaqueId == null ? null : itens.where((e) => (e['id'] as num?)?.toInt() == destaqueId).cast<Map<String, dynamic>?>().firstWhere((e) => true, orElse: () => null);
+    final temDestaque = dest != null;
+    final resto = temDestaque ? [for (final e in base) if ((e['id'] as num?)?.toInt() != destaqueId) e] : base;
+    final visiveis = resto.length > limite ? resto.sublist(0, limite) : resto;
+    final rotuloUf = uf.isEmpty ? 'todos os estados' : uf == meuUf ? 'próximos de mim' : uf;
+    final vazio = 'Nenhum evento marcado${uf.isNotEmpty ? ' neste estado' : ''}.';
+    return Stack(children: [
+      RefreshIndicator(
+        color: ouro,
+        onRefresh: carregar,
+        child: ListView(controller: rolagem, padding: const EdgeInsets.fromLTRB(10, 8, 10, 30), children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+            child: Row(children: [
+              const Icon(Icons.calendar_month_outlined, color: suave),
+              const SizedBox(width: 10),
+              Expanded(child: const Text('Agenda', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17))),
               DropdownButton<String>(
-                value: uf, underline: const SizedBox(), dropdownColor: cartao, style: const TextStyle(color: ouro, fontWeight: FontWeight.w600),
-                items: [const DropdownMenuItem(value: '', child: Text('Todos os estados')), for (final u in _ufs) DropdownMenuItem(value: u, child: Text(u))],
+                value: uf, underline: const SizedBox(), dropdownColor: cartao, style: const TextStyle(color: suave, fontWeight: FontWeight.w600),
+                items: [DropdownMenuItem(value: '', child: const Text('todos os estados')), if (meuUf.isNotEmpty) DropdownMenuItem(value: meuUf, child: const Text('próximos de mim')), for (final u in _ufs) if (u != meuUf) DropdownMenuItem(value: u, child: Text(u))],
                 onChanged: (v) { uf = v ?? ''; carregar(); },
               ),
-          ]),
-        ),
-        Container(
-          color: cartao,
-          child: Row(children: [
-            for (final a in abas)
-              Expanded(child: InkWell(
-                onTap: () { aba = a.$1; carregar(); },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: aba == a.$1 ? ouro : Colors.transparent, width: 2))),
-                  child: Text(a.$2, textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: aba == a.$1 ? ouro : suave)),
-                ),
-              )),
-          ]),
-        ),
-        const SizedBox(height: 8),
-        if (carregando) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: ouro)))
-        else if (erro != null) Padding(padding: const EdgeInsets.all(30), child: Text(erro!, textAlign: TextAlign.center, style: const TextStyle(color: suave)))
-        else ...[
-          if (temDestaque) _card(itens.first, destaque: true),
-          if (aba == 'proximos' && resto.isNotEmpty) const Padding(padding: EdgeInsets.fromLTRB(14, 4, 14, 8), child: Text('Próximos eventos', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800, color: ouro))),
-          for (final e in resto) _card(e),
-          if (itens.isEmpty) Container(margin: const EdgeInsets.symmetric(vertical: 10), padding: const EdgeInsets.all(18), color: cartao, child: Text(vazio, textAlign: TextAlign.center, style: const TextStyle(color: suave))),
-        ],
-        Container(
-          margin: const EdgeInsets.fromLTRB(0, 10, 0, 0), padding: const EdgeInsets.all(14), color: cartao,
-          child: const Text('ATENÇÃO! As informações dos eventos são de responsabilidade dos organizadores. Se tiver problema com algum evento, denuncie à administração com todos os detalhes.', textAlign: TextAlign.center, style: TextStyle(color: suave, fontSize: 12.5, height: 1.5)),
-        ),
-      ]),
-    );
+            ]),
+          ),
+          const SizedBox(height: 10),
+          if (carregando) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: ouro)))
+          else if (erro != null) Padding(padding: const EdgeInsets.all(30), child: Text(erro!, textAlign: TextAlign.center, style: const TextStyle(color: suave)))
+          else ...[
+            if (dest != null) _card(dest, destaque: true),
+            for (final e in visiveis) _card(e),
+            if (base.isEmpty) _caixa(Text(vazio, textAlign: TextAlign.center, style: const TextStyle(color: suave))),
+            if (resto.length > limite) InkWell(onTap: () => setState(() => limite += 10), child: Container(margin: const EdgeInsets.only(top: 2), padding: const EdgeInsets.all(14), alignment: Alignment.center, decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(8), border: Border.all(color: linha)), child: const Text('mostrar mais eventos...', style: TextStyle(fontWeight: FontWeight.w600)))),
+          ],
+          _caixa(const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.info_outline, size: 20, color: suave),
+            SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('ATENÇÃO!', style: TextStyle(fontWeight: FontWeight.w800)),
+              SizedBox(height: 4),
+              Text('As informações sobre os eventos divulgados nessa página são de responsabilidade dos organizadores. Caso tenha problemas com algum evento divulgado aqui, denuncie para que possamos investigar o ocorrido. Para fazer uma denúncia, entre em contato com a Administração e forneça todas as informações pertinentes para apuração dos fatos.', style: TextStyle(color: suave, fontSize: 12.5, height: 1.4)),
+            ])),
+          ])),
+          InkWell(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaRegrasEventos())), child: _caixa(const Text('Destaques de Eventos (clique aqui)', style: TextStyle(fontWeight: FontWeight.w700)))),
+          InkWell(onTap: () async { final id = await criarEvento(context); if (id != null) carregar(); }, child: _caixa(const Text('Criar Evento (clique aqui)', style: TextStyle(fontWeight: FontWeight.w700)))),
+        ]),
+      ),
+      if (mostrarTopo) Positioned(top: 0, left: 0, right: 0, child: Material(color: cartao, elevation: 4, child: InkWell(
+        onTap: () => rolagem.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOut),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8), child: Row(children: [
+          const Icon(Icons.calendar_month, color: Color(0xFFE5484D), size: 28),
+          const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('EVENTOS', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+            Text(rotuloUf, style: const TextStyle(color: suave, fontSize: 11.5)),
+          ])),
+          const Text('TOPO', style: TextStyle(color: ouro, fontWeight: FontWeight.w800, fontSize: 12)),
+          const Icon(Icons.keyboard_arrow_up, color: ouro),
+        ])),
+      ))),
+    ]);
   }
+}
+
+/// "Ferramenta de Eventos": como a lista é ordenada e como o destaque é escolhido (regras da Comunidade).
+class TelaRegrasEventos extends StatelessWidget {
+  const TelaRegrasEventos({super.key});
+
+  Widget _tit(String t) => Padding(padding: const EdgeInsets.only(top: 22, bottom: 4), child: Text(t, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)));
+  Widget _sub(String t) => Padding(padding: const EdgeInsets.only(top: 12, bottom: 2), child: Text(t, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)));
+  Widget _p(String t) => Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(t, style: const TextStyle(color: suave, fontSize: 14, height: 1.4)));
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(backgroundColor: cartao, title: const Text('FERRAMENTA DE EVENTOS')),
+        body: ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 24), children: [
+          _tit('ORDENAÇÃO GERAL DA LISTA'),
+          _p('Existem duas formas de listar eventos:\n- próximos de mim (o seu estado)\n- todos os estados ou um estado específico'),
+          _sub('Próximos de mim:'),
+          _p('Traz os eventos do estado em que você mora, agrupados por dia, e dentro de cada dia ordena pela quantidade de confirmações.'),
+          _sub('Todos os estados / estado específico:'),
+          _p('Traz os eventos de todos os estados (ou só do estado escolhido na lista), agrupados por dia e ordenados pela quantidade de confirmações.'),
+          const Divider(color: linha, height: 32),
+          _tit('DESTAQUES'),
+          _p('Os destaques são escolhidos em 3 níveis, sempre considerando o filtro que você está vendo (próximos de mim, todos os estados ou um estado).'),
+          _sub('1) DESTAQUE DO DIA:'),
+          _p('o sistema verifica se há algum evento nas próximas 24 horas com pelo menos 3 confirmações (o mínimo para destacar um evento). Se houver mais de um, destaca o que tem mais perfis confirmados. Em caso de empate, vence o evento criado primeiro. Se nenhum atender, passa para o próximo nível.'),
+          _sub('2) DESTAQUE DA SEMANA (3 dias):'),
+          _p('a mesma regra, olhando as próximas 72 horas. Se nenhum atender, passa para o próximo nível.'),
+          _sub('3) DESTAQUE DA SEMANA (5 dias):'),
+          _p('a mesma regra, olhando as próximas 120 horas. Se nenhum atender, nenhum destaque é exibido.'),
+          _sub('Resumo:'),
+          _p('o sistema procura um destaque nas próximas 24 horas; se não achar, nos próximos 3 dias; se não achar, nos próximos 5 dias. Se ainda assim não houver, a lista fica sem destaque.'),
+          const Divider(color: linha, height: 32),
+          _tit('DÚVIDA RECORRENTE'),
+          _p('Como os destaques são escolhidos por intervalo de horas (e não de dias), eles podem variar conforme a hora em que você olha a lista e a hora em que o evento começa.'),
+          _p('Exemplo: o evento A começa daqui a 3 dias, às 20h, e tem 5 confirmados; o evento B é no mesmo dia, às 22h, e tem 8 confirmados. Entre 20h01 e 21h59, o evento A já está a menos de 72 horas e aparece como destaque, enquanto o B ainda está um pouco além das 72 horas. A partir das 22h01, os dois estão dentro da janela, e o destaque passa a ser o B, que tem mais confirmados.'),
+          const Divider(color: linha, height: 32),
+          _tit('CONFIRMADOS x CONVERSA DO EVENTO'),
+          _p('O número de perfis confirmados é o que aparece na lista e na página do evento, e é o único número usado para ordenar a lista e escolher os destaques. As mensagens da conversa do evento não entram em nenhuma ordenação ou estatística.'),
+          const SizedBox(height: 12),
+          const Text('FIM DAS REGRAS DE EXIBIÇÃO DE EVENTOS', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+          const SizedBox(height: 18),
+          FilledButton(onPressed: () => Navigator.pop(context), style: FilledButton.styleFrom(minimumSize: const Size(double.infinity, 46)), child: const Text('OK')),
+        ]),
+      );
 }
 
 class TelaEvento extends StatefulWidget {
@@ -217,22 +317,54 @@ class TelaEvento extends StatefulWidget {
 }
 
 class _TelaEventoState extends State<TelaEvento> {
-  Map<String, dynamic>? e;
-  List<Map<String, dynamic>> msgs = [], conf = [];
-  bool carregando = true, enviando = false;
-  final txt = TextEditingController();
+  Map<String, dynamic>? e, lugar;
+  List<Map<String, dynamic>> conf = [], pend = [];
+  bool carregando = true, mostrarTopo = false, soPendentes = false;
+  final ctrl = ScrollController();
   final eu = sb.auth.currentUser!.id;
+  static const _dias = ['segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado', 'domingo'];
+  static const _meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
   @override
-  void initState() { super.initState(); carregar(); }
+  void initState() {
+    super.initState();
+    ctrl.addListener(() { final v = ctrl.hasClients && ctrl.offset > 330; if (v != mostrarTopo) setState(() => mostrarTopo = v); });
+    carregar();
+  }
+
+  @override
+  void dispose() { ctrl.dispose(); super.dispose(); }
+
+  Future<List<Map<String, dynamic>>> _gente(String status) async {
+    var l = <Map<String, dynamic>>[];
+    try { l = await _rows('participantes_evento', {'p_evento': widget.id, 'p_status': status}); } catch (_) { return l; }
+    if (l.isEmpty) return l;
+    try {
+      final ids = [for (final p in l) '${p['membro'] ?? p['id'] ?? p['perfil'] ?? ''}'].where((x) => x.isNotEmpty).toList();
+      final nomes = [for (final p in l) '${p['apelido']}'];
+      final q = sb.from('perfis_publicos').select('id, apelido, tipo, sexo_1, sexo_2, cidade, uf, foto_perfil, ultimo_acesso');
+      final r = await (ids.length == l.length ? q.inFilter('id', ids) : q.inFilter('apelido', nomes));
+      final por = {for (final x in (r as List)) ids.length == l.length ? '${x['id']}' : '${x['apelido']}': Map<String, dynamic>.from(x as Map)};
+      for (var k = 0; k < l.length; k++) {
+        final extra = por[ids.length == l.length ? ids[k] : '${l[k]['apelido']}'];
+        if (extra != null) l[k] = {...l[k], ...extra};
+      }
+    } catch (_) {}
+    return l;
+  }
 
   Future<void> carregar() async {
     try {
       final r = await _rows('evento_detalhe', {'p_evento': widget.id});
       e = r.isNotEmpty ? r.first : null;
       if (e != null) {
-        try { msgs = await _rows('mensagens_evento', {'p_evento': widget.id}); } catch (_) {}
-        try { conf = await _rows('participantes_evento', {'p_evento': widget.id, 'p_status': 'confirmado'}); } catch (_) {}
+        conf = await _gente('confirmado');
+        pend = await _gente('pendente');
+        try {
+          var lid = e!['lugar'];
+          if (lid == null) { final q = await sb.from('eventos').select('lugar').eq('id', widget.id).maybeSingle(); lid = q?['lugar']; }
+          if (lid != null) { final q = await sb.from('lugares').select('id, nome, foto, endereco, cidade, uf').eq('id', lid).maybeSingle(); if (q != null) lugar = Map<String, dynamic>.from(q); }
+        } catch (_) {}
       }
     } catch (_) {}
     if (mounted) setState(() => carregando = false);
@@ -257,93 +389,301 @@ class _TelaEventoState extends State<TelaEvento> {
     } catch (_) { if (mounted) aviso(context, 'Não foi possível agora.'); }
   }
 
-  Future<void> enviar() async {
-    final s = txt.text.trim();
-    if (s.isEmpty) return;
-    setState(() => enviando = true);
-    try { await sb.from('evento_msgs').insert({'evento': widget.id, 'autor': eu, 'texto': s}); txt.clear(); await carregar(); }
-    catch (_) { if (mounted) aviso(context, 'Não foi possível enviar.'); }
-    if (mounted) setState(() => enviando = false);
+  String _quandoLongo(DateTime d) {
+    final h = DateTime.now();
+    final hoje = d.year == h.year && d.month == h.month && d.day == h.day;
+    final dia = _dias[d.weekday - 1];
+    String z(int n) => n.toString().padLeft(2, '0');
+    return '${hoje ? 'HOJE, $dia' : '${dia[0].toUpperCase()}${dia.substring(1)}'}, ${d.day} de ${_meses[d.month - 1]}, a partir das ${z(d.hour)}:${z(d.minute)}h';
   }
 
-  Future<void> bloquear(String autor, String nome) async {
-    final ok = await confirmarBloqueio(context, nome);
-    if (ok != true) return;
-    try { await sb.from('bloqueios').insert({'quem': eu, 'bloqueado': autor}); if (mounted) { aviso(context, 'Perfil bloqueado.'); carregar(); } } catch (_) { if (mounted) aviso(context, 'Não foi possível bloquear.'); }
+  Widget _glifos(Map<String, dynamic> p) {
+    final tipo = '${p['tipo'] ?? ''}';
+    final s1 = p['sexo_1'] ?? (tipo == 'solteira' ? 'F' : (tipo == 'casal' || tipo == 'solteiro') ? 'M' : null);
+    final s2 = tipo == 'casal' ? (p['sexo_2'] ?? 'F') : null;
+    Widget g(dynamic x) => Text(x == 'M' ? '♂' : '♀', style: TextStyle(color: x == 'M' ? const Color(0xFF4A8FD8) : const Color(0xFFE0457B), fontWeight: FontWeight.w800, fontSize: 16));
+    return Row(mainAxisSize: MainAxisSize.min, children: [if (s1 != null) g(s1), if (s2 != null) g(s2)]);
   }
+
+  Widget _pessoa(Map<String, dynamic> p, {required bool confirmado}) {
+    final id = '${p['membro'] ?? p['id'] ?? p['perfil'] ?? ''}';
+    final ult = DateTime.tryParse('${p['ultimo_acesso']}')?.toLocal();
+    final online = ult != null && DateTime.now().difference(ult).inMinutes < 15;
+    final uf = '${p['uf'] ?? ''}';
+    return InkWell(
+      onTap: id.isEmpty ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: id))),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+        child: Row(children: [
+          Stack(children: [
+            Avatar(caminho: p['foto_perfil'] as String?, apelido: '${p['apelido']}', tam: 46, emoji: p['tipo'] == 'casal' ? '💑' : p['tipo'] == 'solteira' ? '👩' : '👨'),
+            if (online) Positioned(left: 0, bottom: 0, child: Container(width: 11, height: 11, decoration: BoxDecoration(color: const Color(0xFF2ECC71), shape: BoxShape.circle, border: Border.all(color: cartao, width: 2)))),
+          ]),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [_glifos(p), const SizedBox(width: 5), Flexible(child: Text('${p['apelido']}${uf.isNotEmpty ? ' . $uf' : ''}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)))]),
+            if ('${p['cidade'] ?? ''}'.isNotEmpty) Text('${p['cidade']}', style: const TextStyle(color: suave, fontSize: 13)),
+          ])),
+          if (confirmado) const Icon(Icons.check_circle, color: Color(0xFF2E9E5B), size: 24),
+        ]),
+      ),
+    );
+  }
+
+  Widget _card(Widget f, {EdgeInsets? pad, VoidCallback? onTap}) => InkWell(
+        onTap: onTap,
+        child: Container(
+          width: double.infinity, margin: const EdgeInsets.only(top: 10), padding: pad ?? const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+          child: f,
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     final d = e;
     final capa = _capa(d?['capa']);
-    String rotulo() {
-      if (passado) return 'Este evento já aconteceu';
-      if (d?['meu_status'] == 'confirmado') return '♥ Eu vou · toque para sair da lista';
-      if (d?['meu_status'] == 'pendente') return '⏳ Pedido enviado · toque para cancelar';
-      if (d?['lista'] == 'fechada') return '♥ Pedir para entrar na lista';
-      if (d?['lista'] == 'secreta') return '🔒 Só o organizador adiciona participantes';
-      return '♥ Eu vou';
-    }
+    final ini = d == null ? null : DateTime.tryParse('${d['inicio']}')?.toLocal();
     final bloqueado = passado || d?['lista'] == 'secreta' && d?['meu_status'] == null || d?['criador'] == eu;
+    final vou = d?['meu_status'] == 'confirmado';
+    final lugarFoto = _capa(lugar?['foto']);
+    final cidadeUf = d == null ? '' : [if ('${d['cidade'] ?? ''}'.isNotEmpty) '${d['cidade']}', if ('${d['uf'] ?? ''}'.isNotEmpty) '${d['uf']}'].join(' - ');
+    final lista = soPendentes ? pend : conf;
     return Scaffold(
-      appBar: AppBar(backgroundColor: cartao, title: Text(d?['titulo'] ?? 'Evento'), actions: [
+      appBar: AppBar(backgroundColor: cartao, title: const Text('📅 EVENTO', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .5)), actions: [
         if (d != null && d['criador'] == eu) TextButton(onPressed: () async { final r = await Navigator.push<int>(context, MaterialPageRoute(builder: (_) => TelaFormEvento(tipo: '${d['tipo'] ?? 'evento'}', ev: d))); if (r != null) carregar(); }, child: const Text('✏️ Editar', style: TextStyle(color: ouro))),
       ]),
       body: carregando
           ? const Center(child: CircularProgressIndicator(color: ouro))
           : d == null
               ? const Center(child: Text('Evento não encontrado ou sem acesso.', style: TextStyle(color: suave)))
-              : Column(children: [
-                  Expanded(
-                    child: ListView(padding: const EdgeInsets.all(12), children: [
-                      if (capa != null) ClipRRect(borderRadius: BorderRadius.circular(12), child: reinv(Image.network(capa, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()))),
-                      const SizedBox(height: 10),
-                      Text('${d['titulo']}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                      if ((d['chamada'] ?? '').toString().isNotEmpty) Text('${d['chamada']}', style: const TextStyle(color: suave)),
-                      const SizedBox(height: 6),
-                      Text('🗓 ${_quando(d['inicio'])}', style: const TextStyle(color: ouro)),
-                      if ((d['local'] ?? '').toString().isNotEmpty) Text('📍 ${d['local']}'),
-                      Text([d['endereco'], d['cidade'] != null ? '${d['cidade']}${d['uf'] != null ? ' - ${d['uf']}' : ''}' : null].where((x) => x != null && '$x'.isNotEmpty).join(', '), style: const TextStyle(color: suave, fontSize: 12)),
-                      if (d['criador_apelido'] != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Organizador: ${d['criador_apelido']}', style: const TextStyle(color: suave, fontSize: 12))),
-                      if ((d['descricao'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text('${d['descricao']}')),
-                      const SizedBox(height: 12),
-                      FilledButton(onPressed: bloqueado ? null : participar, child: Text(rotulo())),
-                      Padding(padding: const EdgeInsets.only(top: 14, bottom: 4), child: Text('Confirmados (${d['confirmados'] ?? conf.length})', style: const TextStyle(color: ouro))),
-                      if (conf.isNotEmpty) Wrap(spacing: 6, runSpacing: 6, children: [for (final p in conf) Chip(label: Text('${p['apelido']}', style: const TextStyle(fontSize: 12)), backgroundColor: cartao)]),
-                      Padding(padding: const EdgeInsets.only(top: 14, bottom: 4), child: Text('Conversa (${msgs.length})', style: const TextStyle(color: ouro))),
-                      if (msgs.isEmpty) const Text('Nenhuma mensagem ainda.', style: TextStyle(color: suave)),
-                      for (final m in msgs)
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Row(children: [
-                              Expanded(child: Text('${m['apelido']}  ·  ${tempo(m['criado_em'] as String?)}', style: const TextStyle(color: suave, fontSize: 12))),
-                              if (m['autor'] != null && m['autor'] != eu)
-                                PopupMenuButton<String>(icon: const Icon(Icons.more_vert, size: 18, color: suave), onSelected: (_) => bloquear('${m['autor']}', '${m['apelido']}'), itemBuilder: (_) => const [PopupMenuItem(value: 'b', child: Text('Bloquear este perfil'))]),
-                            ]),
-                            const SizedBox(height: 4),
-                            Text('${m['texto']}'),
-                          ]),
-                        ),
+              : Stack(children: [
+                  ListView(controller: ctrl, padding: const EdgeInsets.fromLTRB(12, 10, 12, 24), children: [
+                    if (capa != null) ClipRRect(borderRadius: BorderRadius.circular(8), child: SizedBox(height: 92, width: double.infinity, child: reinv(Image.network(capa, fit: BoxFit.cover, alignment: Alignment.topCenter, errorBuilder: (_, __, ___) => const SizedBox())))),
+                    _card(Row(children: [
+                      if (ini != null) Padding(padding: const EdgeInsets.only(right: 12), child: Column(children: [Text('${ini.day}', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w500)), Text(_mesesCurtos[ini.month - 1], style: const TextStyle(fontSize: 12, color: suave))])),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${d['titulo']}', style: const TextStyle(fontSize: 21, color: Color(0xFFD98A1F))),
+                        if ('${d['chamada'] ?? ''}'.isNotEmpty) Text('${d['chamada']}', style: const TextStyle(color: suave, fontSize: 13)),
+                      ])),
+                    ])),
+                    if (ini != null) _card(Text(_quandoLongo(ini), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5))),
+                    if ('${d['local'] ?? ''}'.isNotEmpty)
+                      _card(
+                        Row(children: [
+                          if (lugarFoto != null) Padding(padding: const EdgeInsets.only(right: 12), child: ClipRRect(borderRadius: BorderRadius.circular(6), child: SizedBox(width: 74, height: 62, child: reinv(Image.network(lugarFoto, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: cartao2)))))),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('${d['local']}', style: const TextStyle(fontSize: 18)),
+                            Text([d['endereco'], cidadeUf].where((x) => x != null && '$x'.isNotEmpty).join(', '), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: suave, fontSize: 13)),
+                          ])),
+                        ]),
+                        pad: const EdgeInsets.all(8),
+                        onTap: lugar == null ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaLugar(id: '${lugar!['id']}'))),
+                      ),
+                    if ('${d['descricao'] ?? ''}'.trim().isNotEmpty) _card(SelectableText('${d['descricao']}', style: const TextStyle(height: 1.4, fontSize: 15))),
+                    if (capa != null) Padding(padding: const EdgeInsets.only(top: 10), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: reinv(Image.network(capa, fit: BoxFit.fitWidth, errorBuilder: (_, __, ___) => const SizedBox())))),
+                    if ('${d['criador_apelido'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Organizador: ${d['criador_apelido']}${'${d['criador_uf'] ?? ''}'.isNotEmpty ? ' . ${d['criador_uf']}' : ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
+                    const SizedBox(height: 14),
+                    Row(children: [
+                      Expanded(child: FilledButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaChatEvento(id: widget.id, titulo: '${d['titulo']}', capa: d['capa'] as String?, encerrado: passado))).then((_) => carregar()), style: FilledButton.styleFrom(minimumSize: const Size(0, 48)), icon: const Icon(Icons.chat_bubble_outline, size: 18), label: const Text('CHAT DO EVENTO', style: TextStyle(fontSize: 13)))),
+                      const SizedBox(width: 10),
+                      Expanded(child: FilledButton.icon(
+                        onPressed: bloqueado ? null : participar,
+                        style: FilledButton.styleFrom(minimumSize: const Size(0, 48), backgroundColor: vou ? const Color(0xFF2E9E5B) : null),
+                        icon: Icon(vou ? Icons.check : d['meu_status'] == 'pendente' ? Icons.hourglass_top : Icons.check, size: 18),
+                        label: Text(passado ? 'JÁ ACONTECEU' : vou ? 'EU VOU! ✓' : d['meu_status'] == 'pendente' ? 'PEDIDO ENVIADO' : d['lista'] == 'secreta' ? 'LISTA SECRETA' : d['lista'] == 'fechada' ? 'PEDIR PARA ENTRAR' : 'EU VOU!', style: const TextStyle(fontSize: 13)),
+                      )),
                     ]),
-                  ),
-                  SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
-                      child: Row(children: [
-                        Expanded(child: TextField(controller: txt, minLines: 1, maxLines: 4, decoration: const InputDecoration(hintText: 'Mensagem no evento', isDense: true))),
-                        IconButton(onPressed: enviando ? null : enviar, icon: const Icon(Icons.send, color: ouro)),
-                      ]),
-                    ),
-                  ),
+                    if (vou && !passado && d['criador'] != eu) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Toque em "EU VOU! ✓" para sair da lista.', textAlign: TextAlign.center, style: const TextStyle(color: suave, fontSize: 11.5))),
+                    const SizedBox(height: 14),
+                    Row(children: [
+                      for (final t in [[false, 'Confirmados (${d['confirmados'] ?? conf.length})'], [true, 'Pendentes (${pend.length})']])
+                        Expanded(child: InkWell(
+                          onTap: () => setState(() => soPendentes = t[0] as bool),
+                          child: Container(height: 42, alignment: Alignment.center, decoration: BoxDecoration(border: Border(bottom: BorderSide(color: soPendentes == t[0] ? ouro : linha, width: soPendentes == t[0] ? 3 : 1))), child: Text('${t[1]}', style: TextStyle(fontSize: 15, color: soPendentes == t[0] ? texto : suave, fontWeight: soPendentes == t[0] ? FontWeight.w700 : FontWeight.w500))),
+                        )),
+                    ]),
+                    if (d['lista'] == 'fechada') Container(width: double.infinity, margin: const EdgeInsets.only(top: 10), padding: const EdgeInsets.symmetric(vertical: 7), color: const Color(0xFF2F9E44), child: const Text('Essa Lista é Muito Confiável', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5))),
+                    const SizedBox(height: 10),
+                    for (final p in lista) _pessoa(p, confirmado: !soPendentes),
+                    Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(soPendentes ? 'não há mais pendentes...' : 'não há mais confirmados...', textAlign: TextAlign.center, style: const TextStyle(color: suave))),
+                    _card(const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(Icons.info, size: 18, color: suave), SizedBox(width: 8), Expanded(child: Text('A comunidade não é responsável pelo conteúdo deste anúncio nem pela qualidade do evento divulgado neste espaço.', style: TextStyle(color: suave, fontSize: 12.5)))])),
+                  ]),
+                  if (mostrarTopo)
+                    Positioned(left: 8, right: 8, top: 6, child: Material(
+                      color: const Color(0xFF2B7A99), borderRadius: BorderRadius.circular(10), elevation: 4,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => ctrl.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut),
+                        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: Row(children: [
+                          const Text('📅', style: TextStyle(fontSize: 22)), const SizedBox(width: 10),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${d['titulo']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)), if (cidadeUf.isNotEmpty) Text(cidadeUf, style: const TextStyle(color: Colors.white70, fontSize: 11))])),
+                          const Text('TOPO ⌃', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+                        ])),
+                      ),
+                    )),
                 ]),
     );
   }
 }
 
-/// Minha Agenda no estilo do CRS: eventos que eu cadastrei + os que marquei "Eu vou", em Próximos/Anteriores,
+/// Chat do evento = grupo do evento. Quem confirma "Eu vou" entra no grupo e aparece a mensagem automática
+/// ("Nós vamos!" / "Eu vou!"). Quem não confirmou pode entrar e sair livremente. Acabou o evento, o grupo é apagado.
+class TelaChatEvento extends StatefulWidget {
+  final int id;
+  final String titulo;
+  final String? capa;
+  final bool encerrado;
+  const TelaChatEvento({super.key, required this.id, required this.titulo, this.capa, this.encerrado = false});
+  @override
+  State<TelaChatEvento> createState() => _TelaChatEventoState();
+}
+
+class _TelaChatEventoState extends State<TelaChatEvento> {
+  List<Map<String, dynamic>> msgs = [];
+  bool carregando = true, enviando = false, membro = true, novoFormato = true;
+  int membros = 0;
+  final txt = TextEditingController();
+  final ctrl = ScrollController();
+  final eu = sb.auth.currentUser!.id;
+
+  @override
+  void initState() { super.initState(); carregar(); }
+
+  @override
+  void dispose() { txt.dispose(); ctrl.dispose(); super.dispose(); }
+
+  Future<void> carregar({bool descer = true}) async {
+    try {
+      msgs = await _rows('evento_chat', {'p_evento': widget.id});
+      novoFormato = true;
+      try {
+        final r = await _rows('evento_chat_info', {'p_evento': widget.id});
+        if (r.isNotEmpty) { membros = (r.first['membros'] as num?)?.toInt() ?? 0; membro = r.first['sou_membro'] == true; }
+      } catch (_) {}
+    } catch (_) {
+      // Ainda sem o SQL novo: usa a conversa simples de antes.
+      novoFormato = false; membro = true;
+      try { msgs = (await _rows('mensagens_evento', {'p_evento': widget.id})).reversed.toList(); } catch (_) {}
+    }
+    if (mounted) setState(() => carregando = false);
+    if (descer) WidgetsBinding.instance.addPostFrameCallback((_) { if (ctrl.hasClients) ctrl.jumpTo(ctrl.position.maxScrollExtent); });
+  }
+
+  Future<void> enviar() async {
+    final s = txt.text.trim();
+    if (s.isEmpty) return;
+    setState(() => enviando = true);
+    try {
+      if (novoFormato) { await sb.rpc('evento_chat_enviar', params: {'p_evento': widget.id, 'p_texto': s}); }
+      else { await sb.from('evento_msgs').insert({'evento': widget.id, 'autor': eu, 'texto': s}); }
+      txt.clear();
+      await carregar();
+    } catch (_) { if (mounted) aviso(context, 'Não foi possível enviar.'); }
+    if (mounted) setState(() => enviando = false);
+  }
+
+  Future<void> bloquear(String autor, String nome) async {
+    final ok = await confirmarBloqueio(context, nome);
+    if (ok != true) return;
+    try { await sb.from('bloqueios').insert({'quem': eu, 'bloqueado': autor}); if (mounted) { aviso(context, 'Perfil bloqueado.'); carregar(descer: false); } } catch (_) { if (mounted) aviso(context, 'Não foi possível bloquear.'); }
+  }
+
+  String _hora(dynamic iso) {
+    final d = DateTime.tryParse('$iso')?.toLocal();
+    if (d == null) return '';
+    String z(int n) => n.toString().padLeft(2, '0');
+    final h = DateTime.now();
+    final hm = '${d.hour}:${z(d.minute)}h';
+    if (d.year == h.year && d.month == h.month && d.day == h.day) return hm;
+    final ontem = h.subtract(const Duration(days: 1));
+    if (d.year == ontem.year && d.month == ontem.month && d.day == ontem.day) return 'ontem às $hm';
+    const m = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+    return '${z(d.day)} ${m[d.month - 1]} às $hm';
+  }
+
+  Widget _glifos(Map<String, dynamic> p) {
+    final tipo = '${p['tipo'] ?? ''}';
+    final s1 = p['sexo_1'] ?? (tipo == 'solteira' ? 'F' : (tipo == 'casal' || tipo == 'solteiro') ? 'M' : null);
+    final s2 = tipo == 'casal' ? (p['sexo_2'] ?? 'F') : null;
+    Widget g(dynamic x) => Text(x == 'M' ? '♂' : '♀', style: TextStyle(color: x == 'M' ? const Color(0xFF4A8FD8) : const Color(0xFFE0457B), fontWeight: FontWeight.w800, fontSize: 15));
+    return Row(mainAxisSize: MainAxisSize.min, children: [if (s1 != null) g(s1), if (s2 != null) g(s2)]);
+  }
+
+  Widget _msg(Map<String, dynamic> m) {
+    final uf = '${m['uf'] ?? ''}', cidade = '${m['cidade'] ?? ''}';
+    final id = '${m['autor'] ?? ''}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12, right: 60),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        InkWell(onTap: id.isEmpty ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: id))), child: Avatar(caminho: m['foto_perfil'] as String?, apelido: '${m['apelido']}', tam: 40, emoji: m['tipo'] == 'casal' ? '💑' : m['tipo'] == 'solteira' ? '👩' : '👨')),
+        const SizedBox(width: 10),
+        Flexible(child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+          decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              _glifos(m), const SizedBox(width: 4),
+              Flexible(child: Text('${m['apelido']}${uf.isNotEmpty ? ' . $uf' : ''}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+              if (id.isNotEmpty && id != eu) SizedBox(width: 24, height: 24, child: PopupMenuButton<String>(padding: EdgeInsets.zero, icon: const Icon(Icons.more_vert, size: 16, color: suave), onSelected: (_) => bloquear(id, '${m['apelido']}'), itemBuilder: (_) => const [PopupMenuItem(value: 'b', child: Text('Bloquear este perfil'))])),
+            ]),
+            if (cidade.isNotEmpty) Text('📍 $cidade${uf.isNotEmpty ? ' . $uf' : ''}', style: const TextStyle(color: suave, fontSize: 12)),
+            const SizedBox(height: 3),
+            Wrap(crossAxisAlignment: WrapCrossAlignment.end, spacing: 8, children: [
+              Text('${m['texto']}', style: const TextStyle(fontSize: 17)),
+              Text(_hora(m['criado_em']), style: const TextStyle(color: suave, fontSize: 11)),
+            ]),
+          ]),
+        )),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final capa = _capa(widget.capa);
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: cartao,
+        titleSpacing: 0,
+        title: Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(widget.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+            if (novoFormato) Text('$membros ${membros == 1 ? 'membro' : 'membros'}', style: const TextStyle(fontSize: 12, color: suave)),
+          ])),
+          const SizedBox(width: 10),
+          if (capa != null) ClipOval(child: SizedBox(width: 38, height: 38, child: reinv(Image.network(capa, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: cartao2))))),
+          const SizedBox(width: 10),
+        ]),
+      ),
+      body: Column(children: [
+        Expanded(
+          child: carregando
+              ? const Center(child: CircularProgressIndicator(color: ouro))
+              : ListView(controller: ctrl, padding: const EdgeInsets.fromLTRB(12, 14, 12, 8), children: [
+                  if (msgs.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Nenhuma mensagem ainda.\nQuem confirmar "Eu vou" aparece aqui.', textAlign: TextAlign.center, style: TextStyle(color: suave))),
+                  for (final m in msgs) _msg(m),
+                ]),
+        ),
+        if (widget.encerrado)
+          const SafeArea(child: Padding(padding: EdgeInsets.all(14), child: Text('Este evento já acabou. O grupo é encerrado e as mensagens são apagadas.', textAlign: TextAlign.center, style: TextStyle(color: suave))))
+        else if (!membro)
+          const SafeArea(child: Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 14), child: Text('Você não é membro desse grupo, por isso não pode postar mensagens. Para entrar, confirme "Eu vou" no evento.', style: TextStyle(color: suave, fontSize: 14))))
+        else
+          SafeArea(child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+            child: Row(children: [
+              Expanded(child: TextField(controller: txt, minLines: 1, maxLines: 4, decoration: const InputDecoration(hintText: 'Mensagem para o grupo', isDense: true))),
+              IconButton(onPressed: enviando ? null : enviar, icon: const Icon(Icons.send, color: ouro)),
+            ]),
+          )),
+      ]),
+    );
+  }
+}
+
+/// Minha Agenda no layout da comunidade: eventos que eu cadastrei + os que marquei "Eu vou", em Próximos/Anteriores,
 /// e o quadro "Presença em Eventos".
 class TelaMinhaAgenda extends StatefulWidget {
   final String? id; // null = a minha

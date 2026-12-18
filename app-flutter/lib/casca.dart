@@ -13,6 +13,7 @@ import 'conta.dart';
 import 'editar.dart';
 import 'inicio.dart';
 import 'barras.dart';
+import 'atividade.dart';
 import 'busca.dart';
 import 'social.dart';
 import 'aovivo.dart';
@@ -145,9 +146,7 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
             BolinhaIcone(icone: Icons.people_alt_outlined, dica: 'Amigos e pedidos', chave: 'amigos', aoTocar: () => _ir(const TelaAmigos())),
             BolinhaIcone(icone: Icons.mail_outline, dica: 'Recados', chave: 'recados', aoTocar: () => _ir(const TelaRecados())),
             BolinhaIcone(icone: Icons.chat_outlined, dica: 'Mensagens', chave: 'chat', aoTocar: () => _ir(Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Mensagens')), body: const Conversas()))),
-            BolinhaIcone(icone: Icons.photo_camera_outlined, dica: 'Publicar foto', chave: 'fotolog', aoTocar: () {
-              if ((notif.value['fotolog_posts'] ?? 0) > 0) { _aba(0); pedidoCompor.value = 3; } else { _aba(0); pedidoCompor.value = 2; }
-            }),
+            BolinhaIcone(icone: Icons.photo_camera_outlined, dica: 'Fotolog', chave: 'fotolog', aoTocar: () => _ir(TelaAtividadeFotos(aoPostar: () { Navigator.pop(context); _aba(0); pedidoCompor.value = 4; }))),
             BolinhaIcone(icone: Icons.search, dica: 'Buscar membros', aoTocar: () => _ir(const TelaBusca())),
           ],
         ),
@@ -161,7 +160,7 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
           ItemBaixo(Icons.photo_library_outlined, 'Últimas', 'ultimas'),
           ItemBaixo(Icons.place_outlined, 'Radar', 'radar'),
           ItemBaixo(Icons.forum_outlined, 'Fórum', 'forum'),
-          ItemBaixo(Icons.groups_outlined, 'Grupos', 'grupos'),
+          ItemBaixo(Icons.groups_outlined, 'Círculos', 'grupos'),
         ],
       ),
     ));

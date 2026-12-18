@@ -1,4 +1,4 @@
-// Menu da engrenagem do Radar (estilo CRS): Configurações, Cutucadas, Avaliação de Lugares e Ajuda.
+// Menu da engrenagem do Radar (layout da comunidade): Configurações, Cutucadas, Avaliação de Lugares e Ajuda.
 import 'package:flutter/material.dart';
 import 'comum.dart';
 import 'lugares.dart' show estrelas;

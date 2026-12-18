@@ -247,7 +247,7 @@ class TelaAmigos extends StatelessWidget {
 }
 
 
-// ---------------------------------------------------------------- Amigos (tela principal, no estilo do CRS)
+// ---------------------------------------------------------------- Amigos (tela principal, no layout da comunidade)
 class _AmigosHome extends StatefulWidget {
   const _AmigosHome();
   @override
@@ -992,6 +992,8 @@ class _PerfilMembroState extends State<PerfilMembro> {
     final pr = d['praticas'];
     final extra = <Widget>[];
     if (inter is List && inter.isNotEmpty) extra.add(bloco('Interesse em:', inter.join(', ')));
+    final fet = d['fetiches'];
+    if (fet is List && fet.isNotEmpty) extra.add(bloco('Fetiches:', fet.join(', ')));
     if (pr is Map && pr.isNotEmpty) {
       String grupo(String nivel) => [for (final e in pr.entries) if ('${e.value}' == nivel) '${e.key}'].join(', ');
       final sempre = grupo('sempre'), vezes = grupo('vezes'), nao = grupo('nao');
