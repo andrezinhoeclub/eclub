@@ -8,6 +8,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'avaliacao.dart';
 import 'albuns.dart';
 import 'campos.dart';
+import 'radar.dart' show posicaoSilenciosa;
+import 'rosto.dart' show TelaFotosRosto;
 import 'conta.dart';
 import 'editar.dart';
 import 'postar.dart';
@@ -99,7 +101,8 @@ class _ListaAbas extends StatefulWidget {
   final Future<List<Map<String, dynamic>>> Function(String aba, String? tipo, String? uf)? carregarF;
   final Future<Map<String, dynamic>> Function()? contagens; // números nas abas e no topo
   final Widget Function(BuildContext, Map<String, dynamic> cont)? topo;
-  const _ListaAbas({required this.titulo, required this.abas, required this.carregar, required this.item, this.vazio = 'Ninguém por aqui.', this.abaInicial, this.aviso, this.filtros = false, this.carregarF, this.contagens, this.topo});
+  final Widget Function(String aba)? vazioWidget;
+  const _ListaAbas({this.vazioWidget, required this.titulo, required this.abas, required this.carregar, required this.item, this.vazio = 'Ninguém por aqui.', this.abaInicial, this.aviso, this.filtros = false, this.carregarF, this.contagens, this.topo});
   @override
   State<_ListaAbas> createState() => _ListaAbasState();
 }
@@ -175,7 +178,7 @@ class _ListaAbasState extends State<_ListaAbas> {
                     child: ListView(padding: const EdgeInsets.only(bottom: 30), children: [
                       if (widget.topo != null) widget.topo!(context, cont),
                       if (widget.aviso != null && widget.topo == null) Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 6), child: Text(widget.aviso!, style: const TextStyle(color: suave, fontSize: 12))),
-                      if (itens.isEmpty) Padding(padding: const EdgeInsets.all(28), child: Center(child: Text(falhou ? 'Não foi possível carregar.' : widget.vazio, style: const TextStyle(color: suave)))),
+                      if (itens.isEmpty) (widget.vazioWidget != null && !falhou ? widget.vazioWidget!(aba) : Padding(padding: const EdgeInsets.all(28), child: Center(child: Text(falhou ? 'Não foi possível carregar.' : widget.vazio, style: const TextStyle(color: suave))))),
                       for (final p in itens) widget.item(context, aba, p, recarregar),
                     ]),
                   ),
@@ -254,7 +257,9 @@ class _AmigosHome extends StatefulWidget {
 class _AmigosHomeState extends State<_AmigosHome> {
   String tipo = '', uf = '';
   List<Map<String, dynamic>> itens = [];
-  int pedidos = 0;
+  int pedidos = 0, mostrar = 6, paraCertificar = 0;
+  Map<String, dynamic> lib = {};
+  List<Map<String, dynamic>> todos = [];
   bool carregando = true, falhou = false;
 
   @override
@@ -266,6 +271,10 @@ class _AmigosHomeState extends State<_AmigosHome> {
       itens = await _lista('lista_amigos', {'p_dono': null, 'p_filtro': 'todos', 'p_tipo': tipo.isEmpty ? null : tipo, 'p_uf': uf.isEmpty ? null : uf});
     } catch (_) { itens = []; falhou = true; }
     try { pedidos = (await _lista('lista_amigos', {'p_dono': null, 'p_filtro': 'pedidos', 'p_tipo': null, 'p_uf': null})).length; } catch (_) {}
+    try { todos = (tipo.isEmpty && uf.isEmpty) ? itens : await _lista('lista_amigos', {'p_dono': null, 'p_filtro': 'todos', 'p_tipo': null, 'p_uf': null}); } catch (_) {}
+    try { paraCertificar = (await _lista('amigos_para_certificar')).length; } catch (_) {}
+    try { final l = await _lista('minha_liberacao'); lib = l.isNotEmpty ? l.first : {}; } catch (_) {}
+    mostrar = 6;
     if (mounted) setState(() => carregando = false);
   }
 
@@ -289,8 +298,10 @@ class _AmigosHomeState extends State<_AmigosHome> {
 
   Widget _linha(Map<String, dynamic> p) {
     final t = '${p['tipo'] ?? p['tipo_perfil'] ?? ''}';
-    final am = {'real': 'Amigo Real', 'virtual': 'Amigo Virtual', 'conflito': 'Conflito de amizade'}['${p['tipo_amizade']}'] ?? '';
-    final cor = {'real': const Color(0xFF51B36A), 'conflito': const Color(0xFFFF8787)}['${p['tipo_amizade']}'] ?? suave;
+    final ta = '${p['tipo_amizade']}';
+    final verificado = ta == 'real' && p['gps'] == true;
+    final am = p['intimo'] == true ? 'Amigo Íntimo' : verificado ? '✓ Amigo Real Verificado' : {'real': 'Amigo Real', 'virtual': 'Amigo Virtual', 'conflito': 'Conflito de amizade'}[ta] ?? '';
+    final cor = p['intimo'] == true ? const Color(0xFFE0457B) : verificado ? const Color(0xFF51B36A) : ta == 'conflito' ? const Color(0xFFFF8787) : texto;
     final sx = <InlineSpan>[
       for (final s in [p['sexo_1'], if (t == 'casal') p['sexo_2']])
         if (s != null) TextSpan(text: s == 'M' ? '♂ ' : '♀ ', style: TextStyle(color: s == 'M' ? const Color(0xFF4A8FD8) : const Color(0xFFE0457B), fontWeight: FontWeight.w700)),
@@ -308,12 +319,8 @@ class _AmigosHomeState extends State<_AmigosHome> {
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text.rich(TextSpan(children: [...sx, TextSpan(text: '${p['apelido']}${p['uf'] != null ? ' . ${p['uf']}' : ''}', style: const TextStyle(fontWeight: FontWeight.w700))]), maxLines: 1, overflow: TextOverflow.ellipsis),
-            if ('${p['cidade'] ?? ''}'.isNotEmpty) Text('${p['cidade']}${p['uf'] != null ? ' . ${p['uf']}' : ''}', style: const TextStyle(color: suave, fontSize: 12.5)),
-            Row(children: [
-              if (am.isNotEmpty) Text(am, style: TextStyle(color: cor, fontSize: 12.5)),
-              if (p['intimo'] == true) const Text('  🔥', style: TextStyle(fontSize: 12.5)),
-              if (p['gps'] == true) const Text('  📍', style: TextStyle(fontSize: 12.5)),
-            ]),
+            if ('${p['cidade'] ?? ''}'.isNotEmpty) Row(children: [const Icon(Icons.location_on, size: 13, color: suave), const SizedBox(width: 2), Flexible(child: Text('${p['cidade']}${p['uf'] != null ? ' . ${p['uf']}' : ''}', style: const TextStyle(color: suave, fontSize: 12.5)))]),
+            if (am.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 1), child: Text(am, style: TextStyle(color: cor, fontSize: 13.5))),
           ])),
           const Icon(Icons.chevron_right, color: suave),
         ]),
@@ -327,8 +334,21 @@ class _AmigosHomeState extends State<_AmigosHome> {
         body: RefreshIndicator(
           color: ouro, onRefresh: carregar,
           child: ListView(padding: const EdgeInsets.only(top: 10, bottom: 30), children: [
+            if (lib['liberado'] == false) Container(
+              margin: const EdgeInsets.fromLTRB(10, 0, 10, 8), padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: const Color(0x33E0457B), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFE0457B))),
+              child: Text('Perfil em certificação: ${lib['certificadores'] ?? 0} de ${lib['minimo'] ?? 5} certificadores. Até completar, você não cria eventos, círculos nem tópicos. Peça a amigos que certifiquem você.', style: const TextStyle(fontSize: 13)),
+            ),
+            _atalho('🎉', 'Convidar Amigos para o CL', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaConvites()))),
             _atalho('➕', 'Pedidos de Amizade ($pedidos)', () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const _PedidosAmizade())); carregar(); }),
+            _atalho('👑', 'Amigos para Certificar ($paraCertificar)', () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaCertificar())); carregar(); }),
             _atalho('✅', 'Amigos para Avaliar', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaAvaliar()))),
+            _atalho('📍', 'Verificar Amizade por GPS', () => showDialog<void>(context: context, builder: (d) => AlertDialog(
+              backgroundColor: cartao,
+              title: const Text('Amizade por GPS'),
+              content: const Text('Quando estiverem no mesmo local (até 50 metros), abra o perfil da pessoa, toque em "mais…" e escolha "Pedir amizade por GPS". Se ela aceitar, também no mesmo local, vocês viram Amigos Reais já certificados. Se não aceitar, o pedido some e só dá para tentar de novo por número, nome ou GPS.', style: TextStyle(color: suave)),
+              actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Entendi'))],
+            ))),
             _atalho('📋', 'Mais listas: Íntimos, Verificados, Conflitos', () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaAmigos(completo: true))); carregar(); }),
             Container(
               margin: const EdgeInsets.fromLTRB(10, 4, 10, 8), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
@@ -350,9 +370,45 @@ class _AmigosHomeState extends State<_AmigosHome> {
             ),
             if (carregando) const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(color: ouro)))
             else if (itens.isEmpty) Padding(padding: const EdgeInsets.all(28), child: Center(child: Text(falhou ? 'Não foi possível carregar.' : 'Ninguém por aqui.', style: const TextStyle(color: suave))))
-            else for (final p in itens) _linha(p),
+            else ...[
+              for (final p in itens.take(mostrar)) _linha(p),
+              if (itens.length > mostrar) TextButton(onPressed: () => setState(() => mostrar += 20), child: const Text('mostrar mais amigos...', style: TextStyle(color: ouro, fontWeight: FontWeight.w700))),
+              Container(
+                margin: const EdgeInsets.fromLTRB(10, 8, 10, 0), padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Estatísticas da sua lista de amigos:', style: TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Row(children: [
+                    Expanded(child: Text('${todos.length} Amigos\n${todos.where((e) => e['tipo_amizade'] == 'conflito').length} Conflitos', style: const TextStyle(color: suave, height: 1.5))),
+                    Expanded(child: Text('${todos.where((e) => e['tipo_amizade'] == 'real').length} Amigos Reais\n${todos.where((e) => e['tipo_amizade'] == 'virtual').length} Amigos Virtuais', style: const TextStyle(color: suave, height: 1.5))),
+                  ]),
+                  const SizedBox(height: 10),
+                  const Text('Adicionar um perfil como Amigo Real sem conhecê-lo pessoalmente configura fraude e você poderá ser excluído da comunidade.', style: TextStyle(color: suave, fontSize: 11.5)),
+                ]),
+              ),
+            ],
           ]),
         ),
+      );
+}
+
+/// Amigos que ainda não foram certificados por mim.
+class TelaCertificar extends StatelessWidget {
+  const TelaCertificar({super.key});
+  @override
+  Widget build(BuildContext context) => _ListaAbas(
+        titulo: 'Amigos para Certificar',
+        abas: const [['x', 'Amigos']],
+        aviso: 'Certifique só quem você conhece pessoalmente e sabe que é real. Isso protege a comunidade de perfis falsos.',
+        vazio: 'Nenhum amigo esperando certificado.',
+        carregar: (_) => _lista('amigos_para_certificar'),
+        item: (c, aba, p, rec) => _Pessoa(p: p, sub: '${p['cidade'] ?? ''}', botoes: [
+          _bt('✅ Certificar (conheço, é real)', () async {
+            try { await sb.rpc('certificar_perfil', params: {'p_alvo': p['membro']}); if (c.mounted) aviso(c, 'Perfil certificado ✓'); } catch (_) { if (c.mounted) aviso(c, 'Não foi possível certificar.'); }
+            rec();
+          }, ouroBt: true),
+        ]),
       );
 }
 
@@ -382,9 +438,23 @@ class TelaPaqueras extends StatelessWidget {
   const TelaPaqueras({super.key});
   @override
   Widget build(BuildContext context) => _ListaAbas(
-        titulo: 'Paqueras e favoritos',
-        abas: const [['todas', '💘 Todas'], ['retribuidas', '💞 Retribuídas'], ['favoritos', '⭐ Favoritos']],
-        aviso: 'Paquera é segredo: a pessoa só fica sabendo se também paquerar você. Favoritos só você vê.',
+        titulo: 'MINHAS PAQUERAS',
+        abas: const [['todas', 'Todas', 'n_todas'], ['retribuidas', 'Retribuídas', 'n_retribuidas'], ['favoritos', '⭐ Favoritos', 'n_favoritos']],
+        vazio: 'Nenhuma Paquera',
+        vazioWidget: (aba) => Padding(padding: const EdgeInsets.fromLTRB(24, 40, 24, 30), child: Column(children: [
+          Stack(alignment: Alignment.center, children: const [SizedBox(width: 110, height: 80), Positioned(left: 8, top: 14, child: Icon(Icons.favorite_border, size: 64, color: linha)), Positioned(right: 8, top: 0, child: Icon(Icons.favorite_border, size: 52, color: linha))]),
+          const SizedBox(height: 14),
+          Text(aba == 'favoritos' ? 'Nenhum Favorito' : aba == 'retribuidas' ? 'Nenhuma Paquera Retribuída' : 'Nenhuma Paquera', style: const TextStyle(color: suave, fontSize: 16, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          Text(aba == 'favoritos' ? 'Toque em Favoritar no perfil de quem você quer ter à mão. Só você vê.' : 'Procure perfis que te interessem e clique em PAQUERAR.\nSe a sua paquera for retribuída, pode deixar que a gente te avisa!', textAlign: TextAlign.center, style: const TextStyle(color: suave, fontSize: 13, height: 1.4)),
+          if (aba != 'favoritos') const Padding(padding: EdgeInsets.only(top: 14), child: Text('Divirta-se!', style: TextStyle(color: suave, fontSize: 13))),
+        ])),
+        contagens: () async {
+          final out = <String, dynamic>{};
+          for (final m in const ['todas', 'retribuidas']) { try { out['n_$m'] = (await _lista('minhas_paqueras', {'p_modo': m})).length; } catch (_) {} }
+          try { out['n_favoritos'] = (await _lista('meus_favoritos')).length; } catch (_) {}
+          return out;
+        },
         carregar: (aba) => aba == 'favoritos' ? _lista('meus_favoritos') : _lista('minhas_paqueras', {'p_modo': aba}),
         item: (c, aba, p, rec) {
           if (aba == 'favoritos') {
@@ -403,10 +473,31 @@ class TelaAnotacoes extends StatelessWidget {
   const TelaAnotacoes({super.key});
   @override
   Widget build(BuildContext context) => _ListaAbas(
-        titulo: 'Minhas anotações',
+        titulo: 'MINHAS ANOTAÇÕES',
         abas: const [['x', 'Anotações']],
-        aviso: 'Só você vê. Para anotar, abra o perfil de alguém e toque em Anotação.',
         vazio: 'Você ainda não fez anotações.',
+        contagens: () async {
+          try { return {'n': (await _lista('minhas_anotacoes')).length}; } catch (_) { return <String, dynamic>{}; }
+        },
+        topo: (ctx, n) {
+          final q = (n['n'] as int?) ?? 0;
+          return Container(
+            width: double.infinity, margin: const EdgeInsets.fromLTRB(10, 10, 10, 4), padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(8), border: Border.all(color: linha)),
+            child: Text('VOCÊ FEZ $q ${q == 1 ? 'ANOTAÇÃO' : 'ANOTAÇÕES'}', style: const TextStyle(color: suave, fontSize: 13)),
+          );
+        },
+        vazioWidget: (_) => Padding(padding: const EdgeInsets.fromLTRB(18, 24, 18, 20), child: Column(children: const [
+          Text('Você pode fazer anotações sobre perfis da Comunidade.', textAlign: TextAlign.center, style: TextStyle(color: suave, height: 1.4)),
+          SizedBox(height: 14),
+          Text('Acesse o perfil que deseja fazer uma anotação e clique no botão ANOTAÇÃO.', textAlign: TextAlign.center, style: TextStyle(color: suave, height: 1.4)),
+          SizedBox(height: 14),
+          Text('Você pode usar suas anotações para guardar dados e informações sobre um perfil, para que você se lembre depois.', textAlign: TextAlign.center, style: TextStyle(color: suave, height: 1.4)),
+          SizedBox(height: 14),
+          Text('Todas as suas anotações são privadas e só você tem acesso a elas.', textAlign: TextAlign.center, style: TextStyle(color: suave, height: 1.4)),
+          SizedBox(height: 14),
+          Text('As anotações feitas por você estarão nessa página, sempre que quiser consultá-las.', textAlign: TextAlign.center, style: TextStyle(color: suave, height: 1.4)),
+        ])),
         carregar: (_) => _lista('minhas_anotacoes'),
         item: (c, aba, p, rec) => _Pessoa(p: p, sub: '${p['texto']}\natualizada em ${_data(p['atualizado_em'])}', botoes: [
           _bt('Editar', () async {
@@ -419,17 +510,76 @@ class TelaAnotacoes extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------- Depoimentos
+/// Cartão do membro no topo das telas (avatar, ♂♀ nome, cidade . UF, pílulas Ele/Ela com idade e orientação).
+Widget cartaoMembroTopo(Map<String, dynamic>? p) {
+  if (p == null) return const SizedBox();
+  final casal = p['tipo'] == 'casal';
+  final d = (p['detalhes'] is Map) ? Map<String, dynamic>.from(p['detalhes'] as Map) : <String, dynamic>{};
+  Map<String, dynamic> pessoa(int n) => (d['p$n'] is Map) ? Map<String, dynamic>.from(d['p$n'] as Map) : <String, dynamic>{};
+  Widget pil(int n) {
+    final sx = p[n == 1 ? 'sexo_1' : 'sexo_2'] as String?;
+    final cor = sx == 'M' ? const Color(0xFF4A8FD8) : const Color(0xFFE0457B);
+    final nome = '${pessoa(n)['nome'] ?? ''}'.isNotEmpty ? '${pessoa(n)['nome']}' : (sx == 'M' ? 'Ele' : 'Ela');
+    final o = '${pessoa(n)['orientacao'] ?? ''}'.replaceAll('Heterossexual', 'Hetero');
+    final idade = p['idade_$n'];
+    return Container(
+      margin: const EdgeInsets.only(top: 6), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(color: cor.withOpacity(.14), borderRadius: BorderRadius.circular(18)),
+      child: Text('${sx == 'M' ? '😈' : '🍑'} $nome${idade != null ? ' . $idade Anos' : ''}${o.isNotEmpty ? ' ($o)' : ''}', style: TextStyle(color: cor, fontSize: 13.5, fontWeight: FontWeight.w600)),
+    );
+  }
+  return Container(
+    padding: const EdgeInsets.all(12), margin: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+    decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Avatar(caminho: p['foto_perfil'] as String?, apelido: '${p['apelido']}', tam: 54, emoji: casal ? '💑' : p['tipo'] == 'solteira' ? '👩' : '👨'),
+      const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+          for (final sx in [p['sexo_1'], if (casal) p['sexo_2']]) if (sx != null) Text('${sx == 'M' ? '♂' : '♀'} ', style: TextStyle(color: sx == 'M' ? const Color(0xFF4A8FD8) : const Color(0xFFE0457B), fontWeight: FontWeight.w700, fontSize: 17)),
+          Text('${p['apelido']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        ]),
+        Text('${p['cidade'] ?? ''} . ${p['uf'] ?? ''}', style: const TextStyle(color: suave, fontSize: 12.5)),
+        pil(1),
+        if (casal) pil(2),
+      ])),
+    ]),
+  );
+}
+
 class TelaDepoimentos extends StatelessWidget {
   final String? perfil;
   const TelaDepoimentos({super.key, this.perfil});
   @override
   Widget build(BuildContext context) {
     final eu = perfil ?? sb.auth.currentUser!.id;
+    final outro = perfil != null && perfil != sb.auth.currentUser!.id;
     return _ListaAbas(
-      titulo: 'Depoimentos',
-      abas: perfil != null && perfil != sb.auth.currentUser!.id ? const [['recebidos', 'Recebidos']] : const [['recebidos', 'Recebidos'], ['enviados', 'Enviados']],
-      aviso: 'Depoimentos só são trocados entre Amigos Reais. Os recebidos só aparecem no seu perfil depois que você aceita.',
-      vazio: 'Nenhum depoimento.',
+      titulo: 'DEPOIMENTOS',
+      abas: outro ? const [['recebidos', 'Recebidos', 'n_recebidos']] : const [['recebidos', 'Recebidos', 'n_recebidos'], ['enviados', 'Enviados', 'n_enviados']],
+      vazio: 'Nenhum Depoimento',
+      vazioWidget: (_) => Padding(padding: const EdgeInsets.symmetric(vertical: 44), child: Column(children: const [
+        Icon(Icons.description_outlined, size: 84, color: linha),
+        SizedBox(height: 14),
+        Text('Nenhum Depoimento', style: TextStyle(color: suave, fontSize: 16, fontWeight: FontWeight.w700)),
+      ])),
+      contagens: () async {
+        final out = <String, dynamic>{};
+        try { final q = await sb.from('perfis_publicos').select('apelido, tipo, sexo_1, sexo_2, idade_1, idade_2, cidade, uf, foto_perfil, detalhes').eq('id', eu).maybeSingle(); if (q != null) out['perfil'] = Map<String, dynamic>.from(q); } catch (_) {}
+        for (final m in [if (!outro) ...['recebidos', 'enviados'] else 'recebidos']) {
+          try { out['n_$m'] = (await _lista('depoimentos_de', {'p_id': eu, 'p_modo': m})).length; } catch (_) {}
+        }
+        return out;
+      },
+      topo: (ctx, n) => Column(children: [
+        cartaoMembroTopo(n['perfil'] as Map<String, dynamic>?),
+        Container(
+          width: double.infinity, margin: const EdgeInsets.fromLTRB(10, 0, 10, 6), padding: const EdgeInsets.all(10), alignment: Alignment.center,
+          decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(8), border: Border.all(color: linha)),
+          child: Text('DEPOIMENTOS DE ${'${(n['perfil'] as Map?)?['apelido'] ?? ''}'.toUpperCase()}', style: const TextStyle(color: suave, fontSize: 12.5)),
+        ),
+        Padding(padding: const EdgeInsets.fromLTRB(14, 2, 14, 6), child: Text('Depoimentos só são trocados entre Amigos Reais. Os recebidos só aparecem no seu perfil depois que você aceita.', textAlign: TextAlign.center, style: TextStyle(color: suave, fontSize: 12))),
+      ]),
       carregar: (aba) => _lista('depoimentos_de', {'p_id': eu, 'p_modo': aba}),
       item: (c, aba, d, rec) {
         Future<void> acao(Future<dynamic> f, String ok) async { try { await f; if (c.mounted) aviso(c, ok); } catch (_) { if (c.mounted) aviso(c, 'Não foi possível.'); } rec(); }
@@ -452,7 +602,8 @@ class TelaRecados extends StatefulWidget {
 }
 
 class _TelaRecadosState extends State<TelaRecados> {
-  List<Map<String, dynamic>> itens = [];
+  List<Map<String, dynamic>> itens = [], enviados = [];
+  bool verEnviados = false;
   bool carregando = true;
   final eu = sb.auth.currentUser!.id;
   late final String alvo = widget.perfil ?? eu;
@@ -466,6 +617,15 @@ class _TelaRecadosState extends State<TelaRecados> {
 
   Future<void> carregar() async {
     try { itens = await _lista('recados_do_perfil', {'p_perfil': alvo, 'p_antes': null}); } catch (_) {}
+    if (widget.perfil == null) {
+      try {
+        final e = List<Map<String, dynamic>>.from(await sb.from('recados').select('id, perfil, texto, criado_em').eq('autor', eu).order('criado_em', ascending: false).limit(50));
+        final ids = {for (final x in e) '${x['perfil']}'}.toList();
+        final nomes = <String, Map<String, dynamic>>{};
+        if (ids.isNotEmpty) { for (final q in await sb.from('perfis_publicos').select('id, apelido, uf, tipo, sexo_1, sexo_2, foto_perfil').inFilter('id', ids)) { nomes['${q['id']}'] = Map<String, dynamic>.from(q); } }
+        enviados = [for (final x in e) {...x, ...?nomes['${x['perfil']}'], 'id': x['id'], 'dest': x['perfil']}];
+      } catch (_) {}
+    }
     if (mounted) setState(() => carregando = false);
   }
 
@@ -476,14 +636,110 @@ class _TelaRecadosState extends State<TelaRecados> {
     carregar();
   }
 
+  String _dh(String? iso) {
+    final d = DateTime.tryParse(iso ?? '')?.toLocal();
+    if (d == null) return '';
+    String z(int n) => n.toString().padLeft(2, '0');
+    return '${z(d.day)}/${z(d.month)}/${d.year} - ${z(d.hour)}:${z(d.minute)}h';
+  }
+
+  Widget _quem(Map<String, dynamic> r) {
+    final sx = <dynamic>[r['sexo_1'], if (r['tipo'] == 'casal') r['sexo_2']];
+    final nome = '${r['apelido'] ?? ''}${r['uf'] != null ? ' . ${r['uf']}' : ''}';
+    return Text.rich(TextSpan(children: [
+      for (final x in sx) if (x != null) TextSpan(text: '${x == 'M' ? '♂' : '♀'}', style: TextStyle(color: x == 'M' ? const Color(0xFF4A8FD8) : const Color(0xFFE0457B))),
+      TextSpan(text: ' $nome'),
+    ]), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5));
+  }
+
+  Widget _cartaoRecado(Map<String, dynamic> r, {required bool recebido}) {
+    final outro = '${recebido ? r['autor'] : r['dest']}';
+    final auto = r['automatico'] == true;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: outro))), child: Avatar(caminho: r['foto_perfil'] as String?, apelido: '${r['apelido'] ?? ''}', tam: 48)),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _quem(r),
+          const SizedBox(height: 4),
+          Text('${r['texto'] ?? ''}', style: const TextStyle(fontSize: 14.5, height: 1.3)),
+          if (auto) const Padding(padding: EdgeInsets.only(top: 6), child: Text('Este é um recado automático. Não é necessário respondê-lo.', style: TextStyle(color: suave, fontSize: 12))),
+          const SizedBox(height: 6),
+          Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text('${_dh(r['criado_em'] as String?)} . ', style: const TextStyle(color: suave, fontSize: 12)),
+            if (recebido && !auto) ...[
+              InkWell(onTap: () => escrever(outro), child: const Text('Responder', style: TextStyle(color: Color(0xFF4A8FD8), fontSize: 12.5))),
+              const Text(' . ', style: TextStyle(color: suave, fontSize: 12)),
+            ],
+            if (recebido ? r['posso_apagar'] != false : true)
+              InkWell(onTap: () async { try { await sb.from('recados').delete().eq('id', r['id']); } catch (_) {} carregar(); }, child: const Text('Excluir', style: TextStyle(color: erro, fontSize: 12.5))),
+          ]),
+        ])),
+      ]),
+    );
+  }
+
+  Widget _atalho(IconData ic, String t, VoidCallback f) => InkWell(
+        onTap: f,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+          child: Row(children: [Icon(ic, color: const Color(0xFF4A8FD8)), const SizedBox(width: 14), Expanded(child: Text(t, style: const TextStyle(fontSize: 15)))]),
+        ),
+      );
+
+  Widget _aba(String t, IconData ic, bool on, VoidCallback f) => Expanded(
+        child: InkWell(
+          onTap: f,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            decoration: BoxDecoration(color: on ? cartao : cartao2, border: Border(bottom: BorderSide(color: on ? ouro : linha, width: 2))),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(ic, size: 16, color: on ? ouro : suave), const SizedBox(width: 6), Text(t, style: TextStyle(color: on ? ouro : suave, fontWeight: FontWeight.w600))]),
+          ),
+        ),
+      );
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(backgroundColor: cartao, title: Text(widget.perfil == null ? 'Meus recados' : 'Recados')),
-        floatingActionButton: widget.perfil == null ? null : FloatingActionButton.extended(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408), icon: const Icon(Icons.edit), label: const Text('Deixar recado'), onPressed: () => escrever()),
+  Widget build(BuildContext context) {
+    if (widget.perfil == null) {
+      final pend = notif.value['depoimentos'] ?? 0;
+      final lista = verEnviados ? enviados : itens;
+      return Scaffold(
+        appBar: AppBar(backgroundColor: cartao, title: const Text('Meus Recados')),
+        body: carregando
+            ? const Center(child: CircularProgressIndicator(color: ouro))
+            : ListView(padding: const EdgeInsets.fromLTRB(10, 10, 10, 30), children: [
+                _atalho(Icons.rate_review_outlined, 'Depoimentos Pendentes ($pend)', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaDepoimentos()))),
+                _atalho(Icons.sticky_note_2_outlined, 'Minhas Anotações', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaAnotacoes()))),
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+                  child: Row(children: [
+                    const Icon(Icons.mail_outline, color: suave),
+                    const SizedBox(width: 8),
+                    const Expanded(child: Text('Meus Recados', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                    Text('Recebidos: ${itens.length} de 200', style: const TextStyle(color: suave, fontSize: 11.5)),
+                  ]),
+                ),
+                Row(children: [_aba('Recebidos', Icons.arrow_downward, !verEnviados, () => setState(() => verEnviados = false)), _aba('Enviados', Icons.arrow_upward, verEnviados, () => setState(() => verEnviados = true))]),
+                const SizedBox(height: 10),
+                if (lista.isEmpty) Padding(padding: const EdgeInsets.all(30), child: Center(child: Text(verEnviados ? 'Você ainda não enviou recados.' : 'Ninguém deixou recado ainda.', style: const TextStyle(color: suave)))),
+                for (final r in lista) _cartaoRecado(r, recebido: !verEnviados),
+              ]),
+      );
+    }
+    return Scaffold(
+        appBar: AppBar(backgroundColor: cartao, title: const Text('Recados')),
+        floatingActionButton: FloatingActionButton.extended(backgroundColor: ouro, foregroundColor: const Color(0xFF1B1408), icon: const Icon(Icons.edit), label: const Text('Deixar recado'), onPressed: () => escrever()),
         body: carregando
             ? const Center(child: CircularProgressIndicator(color: ouro))
             : itens.isEmpty
-                ? Center(child: Text(widget.perfil == null ? 'Ninguém deixou recado ainda.' : 'Seja o primeiro a deixar um recado!', style: const TextStyle(color: suave)))
+                ? const Center(child: Text('Seja o primeiro a deixar um recado!', style: TextStyle(color: suave)))
                 : ListView(padding: const EdgeInsets.only(bottom: 90), children: [
                     for (final r in itens)
                       _Pessoa(p: {...r, 'membro': r['autor']}, sub: '${tempo(r['criado_em'] as String?)}\n${r['texto']}', botoes: [
@@ -493,6 +749,7 @@ class _TelaRecadosState extends State<TelaRecados> {
                       ]),
                   ]),
       );
+  }
 }
 
 // ---------------------------------------------------------------- Perfil de outro membro
@@ -512,6 +769,9 @@ class _PerfilMembroState extends State<PerfilMembro> {
   bool soQuemSigo = false;
   String? capaUrl, aFimDe;
   int naAgenda = 0;
+  bool pagante = false, gpsPend = false;
+  Map<String, dynamic> dist = {}, rostoInfo = {};
+  Map<String, dynamic> sig = {};
   bool carregando = true;
   final eu = sb.auth.currentUser!.id;
 
@@ -529,8 +789,13 @@ class _PerfilMembroState extends State<PerfilMembro> {
     if (p != null) medalhas = await medalhasDe(widget.id, p!);
     try { final a = await sb.rpc('a_fim_de', params: {'p_membro': widget.id}); aFimDe = (a is String && a.isNotEmpty) ? a : null; } catch (_) {}
     try { final a = await sb.rpc('eventos_na_agenda', params: {'p_id': widget.id}); naAgenda = a is num ? a.toInt() : 0; } catch (_) {}
-    try { fotos = await _lista('fotolog_de', {'p_id': widget.id}); } catch (_) {}
+    try { fotos = await _lista('fotolog_de2', {'p_id': widget.id}); } catch (_) { try { fotos = await _lista('fotolog_de', {'p_id': widget.id}); } catch (_) {} }
+    if (widget.id != eu) { try { final l = await _lista('distancia_membro', {'p_id': widget.id}); dist = l.isNotEmpty ? l.first : {}; } catch (_) {} }
+    try { final l = await _lista('fotos_rosto_info', {'p_dono': widget.id}); rostoInfo = l.isNotEmpty ? l.first : {}; } catch (_) {}
+    try { final g = await sb.rpc('amizade_gps_pendente', params: {'p_id': widget.id}); gpsPend = g == true; } catch (_) {}
+    try { final l = await _lista('signo_aniversario', {'p_id': widget.id}); sig = l.isNotEmpty ? l.first : {}; } catch (_) {}
     if (widget.id == eu) {
+      try { final a = await sb.rpc('minha_assinatura'); final l = (a is List && a.isNotEmpty) ? a.first : a; pagante = l is Map && l['ativa'] == true && l['isento'] != true && l['admin'] != true; } catch (_) {}
       try { final q = await sb.from('perfis').select('msg_so_quem_sigo').eq('id', eu).maybeSingle(); soQuemSigo = q?['msg_so_quem_sigo'] == true; } catch (_) {}
       try { visitas = await _lista('minhas_visitas', {'p_limite': 20}); } catch (_) {}
     }
@@ -555,6 +820,46 @@ class _PerfilMembroState extends State<PerfilMembro> {
     );
     if (real == null) return;
     rpc('pedir_amizade', {'p_id': widget.id, 'p_real': real}, 'Pedido enviado ✓');
+  }
+
+  Future<void> _infoIntimos() => showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          backgroundColor: cartao,
+          title: const Text('Amigos Íntimos', textAlign: TextAlign.center),
+          content: SingleChildScrollView(child: Text(
+            'AMIGO SOCIAL é aquele que você conhece pessoalmente, mas não se relacionou intimamente.\n\nAMIGO ÍNTIMO é aquele que você já se relacionou intimamente.\n\n${p!['apelido']} marcou ${r['intimos_marcou'] ?? 0} Amigos Íntimos.\n\n${r['intimos_marcaram'] ?? 0} Amigos marcaram ${p!['apelido']} como Íntimo. (não é possível saber quem são)\n\n${p!['apelido']} tem ${r['intimos_mutuos'] ?? 0} Amigos Íntimos retribuídos. (não é possível saber quem são)',
+            textAlign: TextAlign.center, style: const TextStyle(color: suave, height: 1.4))),
+          actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
+        ),
+      );
+
+  Future<void> _infoAvaliacao() => showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          backgroundColor: cartao,
+          title: const Text('Avaliação de Perfis', textAlign: TextAlign.center),
+          content: const SingleChildScrollView(child: Text(
+            'Você pode avaliar seus Amigos Reais apontando as características que melhor os descrevem, na sua opinião. Com base nessas avaliações, as características mais apontadas pelos Amigos Reais de cada um serão exibidas nos perfis.\n\nVocê só pode avaliar Amigos Reais. Da mesma forma, apenas seus Amigos Reais poderão avaliá-lo.',
+            textAlign: TextAlign.center, style: TextStyle(color: suave, height: 1.4))),
+          actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
+        ),
+      );
+
+  Future<void> _anotar() async {
+    final t = await _pedirTexto(context, 'Anotação sobre ${p!['apelido']}', 'Só você vê', inicial: '${r['anotacao'] ?? ''}', ok: 'Salvar');
+    if (t != null) rpc('salvar_anotacao', {'p_id': widget.id, 'p_texto': t}, 'Anotação salva ✓');
+  }
+
+  Future<void> _gps(bool pedir) async {
+    aviso(context, 'Pegando sua localização…');
+    final pos = await posicaoSilenciosa();
+    if (pos == null) { if (mounted) aviso(context, 'Ative o GPS e a permissão de localização para usar esta função.'); return; }
+    try {
+      final m = await sb.rpc(pedir ? 'amizade_gps_pedir' : 'amizade_gps_aceitar', params: {'p_id': widget.id, 'p_lat': pos.latitude, 'p_lng': pos.longitude});
+      if (mounted) aviso(context, '$m'.isEmpty || m == null ? (pedir ? 'Pedido por GPS enviado ✓' : 'Amizade por GPS confirmada ✓') : '$m');
+    } catch (_) { if (mounted) aviso(context, pedir ? 'Não foi possível pedir por GPS.' : 'Não deu certo: vocês precisam estar a até 50 metros um do outro.'); }
+    carregar();
   }
 
   Future<void> bloquear() async {
@@ -605,6 +910,13 @@ class _PerfilMembroState extends State<PerfilMembro> {
     return p['tipo'] == 'casal' ? '${f(p['sexo_1'])}${f(p['sexo_2'])}' : f(p['sexo_1']);
   }
 
+  String _haMin(dynamic m) {
+    final n = (m is num) ? m.toInt() : 0;
+    if (n < 60) return 'há ${n < 1 ? 1 : n} min';
+    if (n < 1440) return 'há ${n ~/ 60} ${n ~/ 60 == 1 ? 'hora' : 'horas'}';
+    return 'há ${n ~/ 1440} ${n ~/ 1440 == 1 ? 'dia' : 'dias'}';
+  }
+
   String _visto(String? iso) {
     final u = DateTime.tryParse(iso ?? '');
     if (u == null) return '';
@@ -641,33 +953,69 @@ class _PerfilMembroState extends State<PerfilMembro> {
   List<Widget> _detalhes(bool casal) {
     final d = p!['detalhes'];
     if (d is! Map || d.isEmpty) return [];
-    Widget cx(String titulo, List<Widget> filhos) => Container(
-          width: double.infinity, margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.all(14),
+    Widget cx(List<Widget> filhos) => Container(
+          width: double.infinity, margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
           decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(titulo, style: const TextStyle(color: ouro, fontWeight: FontWeight.w700)), const SizedBox(height: 6), ...filhos]),
+          child: Column(children: filhos),
         );
-    Widget lin(String k, String v) => Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 120, child: Text(k, style: const TextStyle(color: suave, fontSize: 13))), Expanded(child: Text(v, style: const TextStyle(fontSize: 13.5)))]));
-    final out = <Widget>[_titulo('Informações')];
-    final geral = <Widget>[];
-    for (final c in camposGeral) { final v = d[c[0]]; if (v != null && '$v'.isNotEmpty) geral.add(lin('${c[1]}', '$v')); }
-    final inter = d['interesse'];
-    if (inter is List && inter.isNotEmpty) geral.add(lin('Interesse em', inter.join(', ')));
-    if (geral.isNotEmpty) out.add(cx('Geral', geral));
+    Widget tit(String t) => Padding(padding: const EdgeInsets.only(top: 8, bottom: 6), child: Text(t, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)));
+    Widget lin(String k, String v) => Padding(padding: const EdgeInsets.symmetric(vertical: 2.5), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Text(k, textAlign: TextAlign.right, style: const TextStyle(color: suave, fontSize: 13.5, fontWeight: FontWeight.w700))),
+          const SizedBox(width: 14),
+          Expanded(child: Text(v, style: const TextStyle(fontSize: 14))),
+        ]));
+    Widget bloco(String t, String v, {Color? cor}) => Padding(padding: const EdgeInsets.only(top: 14), child: Column(children: [
+          Text(t, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          const SizedBox(height: 3),
+          Text(v, textAlign: TextAlign.center, style: TextStyle(color: cor ?? texto, fontSize: 14, height: 1.35)),
+        ]));
+    final out = <Widget>[];
+    final corpo = <Widget>[];
+    for (final c in camposGeral) { final v = d[c[0]]; if (v != null && '$v'.isNotEmpty) corpo.add(lin('${c[1]}', '$v')); }
     for (final n in [1, 2]) {
       final pi = d['p$n'];
       if (pi is! Map || pi.isEmpty || (n == 2 && !casal)) continue;
       final sx = n == 1 ? p!['sexo_1'] : p!['sexo_2'];
       final linhas = <Widget>[];
-      for (final c in camposPessoa) { final v = pi[c[0]]; if (v != null && '$v'.isNotEmpty) linhas.add(lin('${c[1]}', '$v')); }
+      final idade = p!['idade_$n'];
+      if (idade != null) linhas.add(lin('Idade', '$idade Anos'));
+      if (sig['signo_$n'] != null) linhas.add(lin('Signo', '${sig['signo_$n']}'));
+      if (sig['mes_$n'] != null) linhas.add(lin('Aniversário', '${sig['mes_$n']}'));
+      for (final c in camposPessoa) { final v = pi[c[0]]; if (v != null && '$v'.isNotEmpty) linhas.add(lin('${c[1]}', c[0] == 'altura' ? '$v cm' : c[0] == 'peso' ? '$v kg' : '$v')); }
       if (linhas.isEmpty) continue;
       final nome = '${pi['nome'] ?? ''}'.trim();
-      out.add(cx(nome.isNotEmpty ? nome : (casal ? (sx == 'M' ? 'Ele' : 'Ela') : 'Sobre mim'), linhas));
+      corpo.add(tit(nome.isNotEmpty ? nome : (casal ? (sx == 'M' ? 'Ele' : 'Ela') : 'Sobre mim')));
+      corpo.addAll(linhas);
     }
+    if (corpo.isNotEmpty) out.add(cx(corpo));
+    final inter = d['interesse'];
     final pr = d['praticas'];
+    final extra = <Widget>[];
+    if (inter is List && inter.isNotEmpty) extra.add(bloco('Interesse em:', inter.join(', ')));
     if (pr is Map && pr.isNotEmpty) {
-      out.add(cx('O que curtem', [for (final e in pr.entries) lin('${e.key}', praticaNiveis['${e.value}'] ?? '${e.value}')]));
+      String grupo(String nivel) => [for (final e in pr.entries) if ('${e.value}' == nivel) '${e.key}'].join(', ');
+      final sempre = grupo('sempre'), vezes = grupo('vezes'), nao = grupo('nao');
+      extra.add(bloco('Curte Sempre:', sempre.isEmpty ? 'Não Informado' : sempre, cor: sempre.isEmpty ? erro : null));
+      extra.add(bloco('Curte as Vezes:', vezes.isEmpty ? 'Não Informado' : vezes, cor: vezes.isEmpty ? erro : null));
+      extra.add(bloco('Não Curte:', nao.isEmpty ? 'Não Informado' : nao, cor: nao.isEmpty ? erro : null));
     }
-    return out.length == 1 ? [] : out;
+    if (extra.isNotEmpty) out.add(Container(width: double.infinity, margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.fromLTRB(12, 0, 12, 16), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)), child: Column(children: extra)));
+    return out;
+  }
+
+  Widget _faixa(String t, Color c) => Container(
+        width: double.infinity, margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+        decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(6)),
+        child: Text(t, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13.5)),
+      );
+
+  String _emailMascarado() {
+    final e = sb.auth.currentUser?.email ?? '';
+    final i = e.indexOf('@');
+    if (i < 1) return e;
+    final dom = e.substring(i + 1), pt = dom.lastIndexOf('.');
+    String m(String x, int k) => x.length <= k ? x : x.substring(0, k) + '___';
+    return '${m(e.substring(0, i), 3)}@${m(dom.substring(0, pt < 0 ? dom.length : pt), 1)}${pt < 0 ? '' : dom.substring(pt)}';
   }
 
   Widget _titulo(String t) => Padding(padding: const EdgeInsets.fromLTRB(4, 18, 4, 8), child: Text(t, style: const TextStyle(color: ouro, fontWeight: FontWeight.w700, fontSize: 15)));
@@ -690,6 +1038,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
     final emComum = (r['em_comum'] ?? 0) as num;
     final verif = (r['verificados_gps'] ?? 0) as num;
     final intimos = (r['intimos_mutuos'] ?? 0) as num;
+    final intimosMarcou = (r['intimos_marcou'] ?? 0) as num, intimosMarcaram = (r['intimos_marcaram'] ?? 0) as num;
     return Scaffold(
       appBar: AppBar(backgroundColor: cartao, title: Text(nome), actions: [
         if (!meu) PopupMenuButton<String>(
@@ -699,6 +1048,9 @@ class _PerfilMembroState extends State<PerfilMembro> {
         ),
       ]),
       body: ListView(padding: const EdgeInsets.fromLTRB(10, 10, 10, 30), children: [
+        if (p!['procura'] is List && (p!['procura'] as List).isNotEmpty) _faixa('Procura ${(p!['procura'] as List).join(', ')}.', const Color(0xFF8E3AAE)),
+        if (p!['detalhes'] is Map && (p!['detalhes'] as Map)['sai_sozinho_1'] == true) _faixa('${p!['sexo_1'] == 'F' ? 'Ela é liberada' : 'Ele é liberado'} para sair ${p!['sexo_1'] == 'F' ? 'sozinha' : 'sozinho'}.', const Color(0xFF2F94D8)),
+        if (casal && p!['detalhes'] is Map && (p!['detalhes'] as Map)['sai_sozinho_2'] == true) _faixa('${p!['sexo_2'] == 'M' ? 'Ele é liberado' : 'Ela é liberada'} para sair ${p!['sexo_2'] == 'M' ? 'sozinho' : 'sozinha'}.', const Color(0xFFD63AB4)),
         Container(
           decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
           clipBehavior: Clip.antiAlias,
@@ -707,7 +1059,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
               height: 160,
               width: double.infinity,
               child: capaUrl != null
-                  ? Image.network(capaUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: cartao2))
+                  ? reinv(Image.network(capaUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: cartao2)))
                   : Container(decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF2B2118), Color(0xFF4A3520), Color(0xFF1D1712)]))),
             ),
             Transform.translate(
@@ -723,8 +1075,8 @@ class _PerfilMembroState extends State<PerfilMembro> {
                 ),
                 const SizedBox(height: 6),
                 Text('${_sexos(p!)} $nome  . ${p!['uf'] ?? ''}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-                Text(_visto(p!['ultimo_acesso'] as String?), style: TextStyle(color: online ? const Color(0xFF51B36A) : suave, fontSize: 13, fontWeight: FontWeight.w600)),
-                Text('${p!['cidade'] ?? ''} . ${p!['uf'] ?? ''}', style: const TextStyle(color: suave)),
+                Text('${_visto(p!['ultimo_acesso'] as String?)}${dist['km'] != null ? ' | ${dist['km']} km (${_haMin(dist['ha_minutos'])})' : ''}', style: TextStyle(color: online ? const Color(0xFF51B36A) : suave, fontSize: 13, fontWeight: FontWeight.w600)),
+                Text(dist['cidade'] != null ? 'Próximo de ${dist['cidade']} . ${dist['uf'] ?? p!['uf'] ?? ''}' : '${p!['cidade'] ?? ''} . ${p!['uf'] ?? ''}', style: const TextStyle(color: suave)),
               ]),
             ),
             Transform.translate(
@@ -734,13 +1086,16 @@ class _PerfilMembroState extends State<PerfilMembro> {
                 child: Column(children: [
                   Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
                     if (aFimDe != null) _badge('🔥 A FIM DE ${aFimDe!.toUpperCase()} HOJE!', const Color(0xFFE0457B)),
-                    if (p!['verificado'] == true) _badge('✓ Maioridade Verificada', const Color(0xFF51B36A)),
+                    if (p!['verificado'] == true) _badge('🔞 Maioridade Verificada', const Color(0xFFF3ECE0)),
                     _badge('👑 ${anos >= 1 ? '$anos ${anos == 1 ? 'Ano' : 'Anos'}' : 'Novo'} na comunidade', ouro),
                     if (amigosReais > 0) _badge('✓ $amigosReais Amigos Reais', const Color(0xFF51B36A)),
-                    if (verif > 0) _badge('📍 $verif Verificados por GPS', const Color(0xFF51B36A)),
+                    if (verif > 0) _badge('✓ $verif Amigos Reais Verificados por GPS', const Color(0xFF51B36A)),
                     _badge(emComum > 0 ? '🤝 $emComum Amigos Reais em comum' : 'Nenhum Amigo Real em comum', const Color(0xFF4A8FD8)),
+                    if (((rostoInfo['total'] ?? 0) as num) > 0) GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaFotosRosto(id: meu ? null : widget.id))), child: _badge('🔒 ${rostoInfo['total']} Fotos de Rosto', const Color(0xFF4A8FD8))),
+                    for (final k in ['marido', 'esposa', 'casal']) if (fotos.where((f) => f['pessoa'] == k).isNotEmpty)
+                      GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaFotolog(id: widget.id, abaInicial: k))), child: _badge('${k == 'marido' ? '♂' : k == 'esposa' ? '♀' : '♂♀'} ${fotos.where((f) => f['pessoa'] == k).length} Imagens ${k == 'esposa' ? 'da' : 'do'} ${k == 'marido' ? 'Marido' : k == 'esposa' ? 'Esposa' : 'Casal'}', const Color(0xFF4A8FD8))),
                     if (naAgenda > 0) _badge('📅 $naAgenda ${naAgenda == 1 ? 'Evento na Agenda' : 'Eventos na Agenda'}', const Color(0xFF4A8FD8)),
-                    if (intimos > 0) _badge('🔥 $intimos Amigos Íntimos', const Color(0xFFE0457B)),
+                    if (intimos > 0 || intimosMarcou > 0 || intimosMarcaram > 0) GestureDetector(onTap: _infoIntimos, child: _badge('🔥 $intimos Amigos Íntimos  ?', const Color(0xFFE0457B))),
                     if ((n['convidados'] ?? 0) is num && (n['convidados'] as num) > 0) _badge('✉️ ${n['convidados']} Convidados', const Color(0xFF4A8FD8)),
                   ]),
                   const SizedBox(height: 8),
@@ -748,7 +1103,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
                     _badge('${casal ? 'Ele/Ela 1: ' : ''}${p!['idade_1'] ?? ''} Anos', corSexo(p!['sexo_1'])),
                     if (casal) _badge('${p!['idade_2'] ?? ''} Anos', corSexo(p!['sexo_2'])),
                   ]),
-                  if (medalhas.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [for (final m in medalhas) _badge(m, ouro)])),
+                  if (medalhas.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [for (final m in medalhas) _badge(m, ouro), GestureDetector(onTap: _infoAvaliacao, child: _badge('?', suave))])),
                   if (tipoT.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Vocês são: $tipoT${r['intimo'] == true ? ' · 🔥 Íntimo' : ''}', style: const TextStyle(color: ouro))),
                   if (meu) ...[
                     const SizedBox(height: 12),
@@ -765,18 +1120,22 @@ class _PerfilMembroState extends State<PerfilMembro> {
                     GridView.count(
                       crossAxisCount: 4, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 1.05,
                       children: [
-                        _acao(n['sigo'] == true ? '✓' : '➕', n['sigo'] == true ? 'Seguindo' : 'Seguir', () => rpc('alternar_seguir', {'p_membro': widget.id}), on: n['sigo'] == true),
-                        _acao(r['retribuida'] == true ? '💞' : '💘', r['retribuida'] == true ? 'Retribuída' : r['paquerei'] == true ? 'Paquerado' : 'Paquerar', () => rpc('paquerar', {'p_id': widget.id}), on: r['paquerei'] == true),
-                        _acao('⭐', r['favorito'] == true ? 'Favorito' : 'Favoritar', () => rpc('favoritar', {'p_id': widget.id}), on: r['favorito'] == true),
                         _acao(am == 'amigos' ? '🤝' : '👥', am == 'amigos' ? (r['tipo'] == 'real' ? 'Real' : r['tipo'] == 'virtual' ? 'Virtual' : 'Conflito') : am == 'enviada' ? 'Pedido enviado' : am == 'recebida' ? 'Aceitar amigo' : 'Add Amigo', () {
                           if (am == 'nenhuma') { pedirAmizade(); }
                           else if (am == 'enviada') { rpc('remover_amizade', {'p_id': widget.id}, 'Pedido cancelado'); }
                           else if (am == 'recebida') { _decidirAmizade(); }
                           else { _menuAmigo(); }
                         }, on: am == 'amigos'),
+                        _acao(n['sigo'] == true ? '✓' : '➕', n['sigo'] == true ? 'Seguindo' : 'Seguir', () => rpc('alternar_seguir', {'p_membro': widget.id}), on: n['sigo'] == true),
+                        _acao(r['retribuida'] == true ? '💞' : '💘', r['retribuida'] == true ? 'Retribuída' : r['paquerei'] == true ? 'Paquerado' : 'Paquerar', () => rpc('paquerar', {'p_id': widget.id}), on: r['paquerei'] == true),
+                        _acao('⭐', r['favorito'] == true ? 'Favorito' : 'Favoritar', () => rpc('favoritar', {'p_id': widget.id}), on: r['favorito'] == true),
                         _acao('💬', 'Chat', () => Navigator.push(context, MaterialPageRoute(builder: (_) => Conversa(outro: widget.id, apelido: nome)))),
-                        _acao('✉️', 'Recado', () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaRecados(perfil: widget.id)))),
+                        _acao('👉', 'Cutucar', () async {
+                          try { final m = await sb.rpc('cutucar', params: {'p_para': widget.id}); if (mounted) aviso(context, m is String && m.isNotEmpty ? m : 'Cutucada enviada 👉'); }
+                          catch (e) { if (mounted) aviso(context, e.toString().contains('Limite') ? 'Limite de 30 cutucadas por dia.' : 'Não foi possível cutucar agora.'); }
+                        }),
                         _acao('📷', 'Fotolog', () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaFotolog(id: widget.id)))),
+                        _acao('✏️', 'Anotação', _anotar),
                         _acao('⋯', 'mais…', _mais),
                       ],
                     ),
@@ -786,16 +1145,23 @@ class _PerfilMembroState extends State<PerfilMembro> {
             ),
           ]),
         ),
+        if (meu) Padding(padding: const EdgeInsets.only(top: 14, bottom: 4), child: Column(children: [
+          const Text('Email de cadastro:', style: TextStyle(color: suave)),
+          Text(_emailMascarado(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSeguranca())), child: const Text('para alterar seu email, clique aqui', style: TextStyle(color: suave, fontSize: 12.5, decoration: TextDecoration.underline))),
+          const SizedBox(height: 4),
+          const Text('SEU EMAIL É PRIVADO! APENAS VOCÊ PODE VER!', style: TextStyle(color: erro, fontSize: 10.5, fontWeight: FontWeight.w700)),
+        ])),
         const SizedBox(height: 10),
         GridView.count(
-          crossAxisCount: 3, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 1.9,
+          crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 3.2,
           children: [
+            _cont('✉️', '', 'Recados', () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaRecados(perfil: meu ? null : widget.id)))),
             _cont('🤝', '${r['amigos'] ?? 0}', 'Amigos', () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaAmigos(perfil: widget.id)))),
             _cont('👥', '${n['seguidores'] ?? 0}', 'Seguidores', meu ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSeguidores())) : null),
             _cont('💬', '${r['depoimentos'] ?? 0}', 'Depoimentos', () => Navigator.push(context, MaterialPageRoute(builder: (_) => TelaDepoimentos(perfil: widget.id)))),
             _cont('➡️', '${n['seguindo'] ?? 0}', 'Seguindo', meu ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaSeguidores())) : null),
             _cont('📝', '${n['publicacoes'] ?? 0}', 'Publicações'),
-            _cont('📷', '${fotos.length}', 'Fotos'),
           ],
         ),
         _titulo('Informações do perfil'),
@@ -804,18 +1170,14 @@ class _PerfilMembroState extends State<PerfilMembro> {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
           child: Column(children: [
-            if (p!['numero'] != null) Text('Nº ${p!['numero']} 👑', style: const TextStyle(color: ouro, fontSize: 18, fontWeight: FontWeight.w700)),
-            if (criado != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Entrou na comunidade em ${criado.day.toString().padLeft(2, '0')}/${criado.month.toString().padLeft(2, '0')}/${criado.year}', style: const TextStyle(color: suave, fontSize: 13))),
+            if (p!['numero'] != null) Container(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6), decoration: BoxDecoration(color: const Color(0x26D6B26E), borderRadius: BorderRadius.circular(8)), child: Text('${(meu && pagante) || p!['pagante'] == true ? '👑  ' : ''}CL ${p!['numero']}', style: const TextStyle(color: ouro, fontSize: 20, fontWeight: FontWeight.w700))),
+            if (criado != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Adesão: ${criado.day.toString().padLeft(2, '0')}/${criado.month.toString().padLeft(2, '0')}/${criado.year}', style: const TextStyle(color: suave, fontSize: 13))),
             if (n['padrinho_apelido'] != null) Padding(padding: const EdgeInsets.only(top: 4), child: GestureDetector(onTap: () { if (n['padrinho'] != null) Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: '${n['padrinho']}'))); }, child: Text('Padrinho: ${n['padrinho_apelido']}', style: const TextStyle(color: ouro, fontSize: 13)))),
           ]),
         ),
         if ((p!['bio'] ?? '').toString().isNotEmpty) ...[
           const SizedBox(height: 8),
-          Container(width: double.infinity, padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)), child: Text('${p!['bio']}')),
-        ],
-        if (p!['procura'] is List && (p!['procura'] as List).isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Container(width: double.infinity, padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)), child: Text('Procura: ${(p!['procura'] as List).join(', ')}', style: const TextStyle(color: suave))),
+          Container(width: double.infinity, padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)), child: Column(children: [const Text('Proposta:', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)), const SizedBox(height: 4), Text('${p!['bio']}', textAlign: TextAlign.center)])),
         ],
         if (meu) ...[
           _titulo('Quem pode me mandar mensagem'),
@@ -853,7 +1215,7 @@ class _PerfilMembroState extends State<PerfilMembro> {
         ],
         ..._detalhes(casal),
         if (!meu) AlbunsDe(dono: widget.id),
-        _titulo('Fotolog (${fotos.length} fotos)'),
+        Padding(padding: const EdgeInsets.fromLTRB(4, 18, 4, 8), child: Text('FOTOLOG (${fotos.length} fotos)', textAlign: TextAlign.center, style: const TextStyle(color: ouro, fontWeight: FontWeight.w700, fontSize: 15))),
         if (meu) Padding(padding: const EdgeInsets.only(bottom: 8), child: OutlinedButton.icon(
           onPressed: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaMeusAlbuns())); carregar(); carregarNotif(); },
           icon: const Text('🔒'), label: const Text('Álbuns privados: criar, mover fotos e pedidos'),
@@ -883,6 +1245,17 @@ class _PerfilMembroState extends State<PerfilMembro> {
   }
 
   Future<void> _decidirAmizade() async {
+    if (gpsPend) {
+      await showModalBottomSheet<void>(
+        context: context, backgroundColor: cartao,
+        builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(padding: EdgeInsets.all(14), child: Text('Pedido de amizade por GPS. Aceite só se a pessoa estiver aí com você, no mesmo local.', style: TextStyle(color: suave))),
+          ListTile(title: const Text('📍 Aceitar por GPS (estamos juntos)'), onTap: () { Navigator.pop(c); _gps(false); }),
+          ListTile(title: const Text('Recusar'), onTap: () { Navigator.pop(c); rpc('responder_amizade', {'p_id': widget.id, 'p_aceitar': false, 'p_real': false}); }),
+        ])),
+      );
+      return;
+    }
     await showModalBottomSheet<void>(
       context: context, backgroundColor: cartao,
       builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -907,23 +1280,34 @@ class _PerfilMembroState extends State<PerfilMembro> {
 
   Future<void> _mais() async {
     final nome = '${p!['apelido']}';
-    await showModalBottomSheet<void>(
-      context: context, backgroundColor: cartao,
-      builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (r['posso_depoimento'] == true) ListTile(leading: const Text('📝'), title: const Text('Escrever depoimento'), onTap: () async {
-          Navigator.pop(c);
-          final t = await _pedirTexto(context, 'Depoimento para $nome', 'Conte como é a amizade de vocês');
-          if (t == null || t.length < 5) return;
-          try { final m = await sb.rpc('postar_depoimento', params: {'p_para': widget.id, 'p_texto': t}); if (mounted) aviso(context, '$m'); } catch (e) { if (mounted) aviso(context, 'Não foi possível enviar.'); }
-        }),
-        ListTile(leading: const Text('🗒'), title: const Text('Anotação'), onTap: () async {
-          Navigator.pop(c);
-          final t = await _pedirTexto(context, 'Anotação sobre $nome', 'Só você vê', inicial: '${r['anotacao'] ?? ''}', ok: 'Salvar');
-          if (t != null) rpc('salvar_anotacao', {'p_id': widget.id, 'p_texto': t}, 'Anotação salva ✓');
-        }),
-        ListTile(leading: const Text('🚫'), title: const Text('Bloquear'), onTap: () { Navigator.pop(c); bloquear(); }),
-        ListTile(leading: const Text('⚠️'), title: const Text('Denunciar'), onTap: () { Navigator.pop(c); denunciar(); }),
-      ])),
+    final am0 = '${r['amizade'] ?? 'nenhuma'}';
+    Widget op(String t, VoidCallback f, {Color? cor}) => InkWell(
+          onTap: f,
+          child: Container(
+            width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 15),
+            decoration: const BoxDecoration(border: Border(top: BorderSide(color: linha))),
+            child: Text(t, textAlign: TextAlign.center, style: TextStyle(fontSize: 16.5, color: cor ?? const Color(0xFF4A8FD8), fontWeight: FontWeight.w500)),
+          ),
+        );
+    await showDialog<void>(
+      context: context,
+      builder: (c) => Dialog(
+        backgroundColor: cartao,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 40),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(16, 20, 16, 16), child: Text(nome, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+          if (r['posso_depoimento'] == true) op('Escrever depoimento', () async {
+            Navigator.pop(c);
+            final t = await _pedirTexto(context, 'Depoimento para $nome', 'Conte como é a amizade de vocês');
+            if (t == null || t.length < 5) return;
+            try { final m = await sb.rpc('postar_depoimento', params: {'p_para': widget.id, 'p_texto': t}); if (mounted) aviso(context, '$m'); } catch (e) { if (mounted) aviso(context, 'Não foi possível enviar.'); }
+          }),
+          if (am0 == 'nenhuma') op('Pedir amizade por GPS', () { Navigator.pop(c); _gps(true); }),
+          op('Bloquear', () { Navigator.pop(c); bloquear(); }),
+          op('Denunciar', () { Navigator.pop(c); denunciar(); }),
+          op('Cancelar', () => Navigator.pop(c), cor: const Color(0xFF2F94D8)),
+        ]),
+      ),
     );
   }
 

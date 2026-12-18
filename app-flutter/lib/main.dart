@@ -9,7 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'casca.dart' show Casca;
 import 'verificacao.dart' show Portaria;
 import 'regras.dart' show Regras;
-import 'comum.dart' show escalaTexto;
+import 'comum.dart' show escalaTexto, modoEscuro, claroAgora, filtroClaro;
 
 const supaUrl = 'https://ivvizhzzxlqzbvcdjvlh.supabase.co';
 const supaChave = 'sb_publishable_Y8mQ5JiIIbFHTa9UXyonIQ_h8cmFqfb'; // chave pública
@@ -27,13 +27,39 @@ Future<void> main() async {
   runApp(const App());
 }
 
+/// Aplica o modo claro (filtro de cores) conforme a escolha: Desliga, Só à noite ou Liga.
+class _Tema extends StatefulWidget {
+  final Widget child;
+  const _Tema({required this.child});
+  @override
+  State<_Tema> createState() => _TemaState();
+}
+
+class _TemaState extends State<_Tema> {
+  Timer? _t;
+  @override
+  void initState() {
+    super.initState();
+    modoEscuro.addListener(_atualiza);
+    _t = Timer.periodic(const Duration(minutes: 1), (_) => _atualiza());
+  }
+
+  void _atualiza() { if (mounted) setState(() {}); }
+
+  @override
+  void dispose() { modoEscuro.removeListener(_atualiza); _t?.cancel(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => claroAgora ? ColorFiltered(colorFilter: filtroClaro, child: widget.child) : widget.child;
+}
+
 class App extends StatelessWidget {
   const App({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'Comunidade Liberal',
         debugShowCheckedModeBanner: false,
-        builder: (ctx, child) => ValueListenableBuilder<double>(valueListenable: escalaTexto, builder: (_, e, __) => MediaQuery(data: MediaQuery.of(ctx).copyWith(textScaler: TextScaler.linear(e)), child: child!)),
+        builder: (ctx, child) => ValueListenableBuilder<double>(valueListenable: escalaTexto, builder: (_, e, __) => MediaQuery(data: MediaQuery.of(ctx).copyWith(textScaler: TextScaler.linear(e)), child: _Tema(child: child!))),
         theme: ThemeData(
           brightness: Brightness.dark,
           scaffoldBackgroundColor: fundo,

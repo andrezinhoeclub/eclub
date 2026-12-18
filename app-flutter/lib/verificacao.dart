@@ -157,7 +157,7 @@ class _TelaVerificarState extends State<TelaVerificar> {
         decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(12), border: Border.all(color: linha)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(rotulo, style: const TextStyle(fontWeight: FontWeight.w700)),
-          if (fotos[chave] != null) Padding(padding: const EdgeInsets.only(top: 8), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(fotos[chave]!, height: 150, fit: BoxFit.cover))),
+          if (fotos[chave] != null) Padding(padding: const EdgeInsets.only(top: 8), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: reinv(Image.memory(fotos[chave]!, height: 150, fit: BoxFit.cover)))),
           Row(children: [
             TextButton.icon(onPressed: enviando ? null : () => escolher(chave, camera: true), icon: const Icon(Icons.photo_camera_outlined, size: 18), label: const Text('Tirar foto')),
             TextButton.icon(onPressed: enviando ? null : () => escolher(chave), icon: const Icon(Icons.photo_library_outlined, size: 18), label: const Text('Galeria')),

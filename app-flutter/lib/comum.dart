@@ -7,6 +7,22 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const ouro = Color(0xFFD6B26E), fundo = Color(0xFF0B0A09), cartao = Color(0xFF15120E);
 const cartao2 = Color(0xFF1E1A14), linha = Color(0xFF2B251C), suave = Color(0xFFA8998A);
 const texto = Color(0xFFF3ECE0), erro = Color(0xFFE5484D);
+/// Modo escuro: 'liga' (padrão, visual atual), 'desliga' (claro) ou 'noite' (escuro só das 18h às 6h).
+final ValueNotifier<String> modoEscuro = ValueNotifier<String>('liga');
+bool get claroAgora {
+  final m = modoEscuro.value;
+  if (m == 'desliga') return true;
+  if (m == 'noite') { final h = DateTime.now().hour; return h >= 6 && h < 18; }
+  return false;
+}
+const ColorFilter filtroClaro = ColorFilter.matrix(<double>[
+  0.574, -1.430, -0.144, 0, 255,
+  -0.426, -0.430, -0.144, 0, 255,
+  -0.426, -1.430, 0.856, 0, 255,
+  0, 0, 0, 1, 0,
+]);
+/// Fotos voltam ao normal quando o app está no modo claro (o filtro geral inverte as cores).
+Widget reinv(Widget w) => ValueListenableBuilder<String>(valueListenable: modoEscuro, builder: (_, __, ___) => claroAgora ? ColorFiltered(colorFilter: filtroClaro, child: w) : w);
 final ValueNotifier<double> escalaTexto = ValueNotifier<double>(1.0);
 
 /// Navegação Discreta: ligada = fotos desfocadas até 2 toques (padrão da loja); desligada exige confirmação de 18 anos.
@@ -79,8 +95,8 @@ class _FotoProtegidaState extends State<FotoProtegida> {
   Widget _corpo(BuildContext context) {
     if (url == null) return Container(height: widget.altura, color: cartao2);
     final revelada = widget.nitida || toques >= 2 || !discreta.value;
-    final base = Image.network(url!, fit: widget.fit, height: widget.altura, width: double.infinity,
-        errorBuilder: (_, __, ___) => Container(height: widget.altura, color: cartao2));
+    final base = reinv(Image.network(url!, fit: widget.fit, height: widget.altura, width: double.infinity,
+        errorBuilder: (_, __, ___) => Container(height: widget.altura, color: cartao2)));
     final img = marca == null ? base : Stack(children: [base, Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _MarcaPainter(marca!))))]);
     if (revelada) return widget.aoAbrir == null ? img : GestureDetector(behavior: HitTestBehavior.opaque, onTap: widget.aoAbrir, child: img);
     return GestureDetector(
@@ -121,6 +137,30 @@ String tempo(String? iso) {
   if (dif.inMinutes < 60) return '${dif.inMinutes} min';
   if (dif.inHours < 24) return '${dif.inHours} h';
   return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+}
+
+/// Certificação: sem o mínimo de certificadores o membro não cria eventos, círculos nem tópicos.
+/// Se a função do servidor ainda não existir, deixa passar (não trava o app).
+Future<bool> liberadoParaCriar(BuildContext c) async {
+  try {
+    final x = await Supabase.instance.client.rpc('minha_liberacao');
+    final l = (x is List && x.isNotEmpty) ? x.first : x;
+    if (l is Map && l['liberado'] == false) {
+      if (c.mounted) {
+        await showDialog<void>(
+          context: c,
+          builder: (d) => AlertDialog(
+            backgroundColor: cartao,
+            title: const Text('Perfil ainda não certificado'),
+            content: Text('Para criar eventos, círculos e tópicos, ${l['minimo'] ?? 5} membros precisam certificar que você é real (o padrinho conta). Você tem ${l['certificadores'] ?? 0}.\n\nPeça a seus amigos que certifiquem seu perfil.', style: const TextStyle(color: suave)),
+            actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Entendi'))],
+          ),
+        );
+      }
+      return false;
+    }
+  } catch (_) {}
+  return true;
 }
 
 void aviso(BuildContext c, String m) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));

@@ -30,6 +30,7 @@ class _GruposState extends State<Grupos> {
   }
 
   Future<void> novo() async {
+    if (!await liberadoParaCriar(context)) return;
     final id = await Navigator.push<int>(context, MaterialPageRoute(builder: (_) => const NovoGrupo()));
     if (id != null && mounted) { await Navigator.push(context, MaterialPageRoute(builder: (_) => TelaGrupo(id: id))); carregar(); }
   }

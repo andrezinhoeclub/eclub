@@ -20,6 +20,7 @@ import 'busca.dart';
 import 'inicio.dart';
 import 'lugares.dart';
 import 'albuns.dart';
+import 'rosto.dart';
 import 'ranking.dart';
 
 class _Item {
@@ -27,8 +28,10 @@ class _Item {
   final String nome;
   final VoidCallback acao;
   final String? chave;
-  final bool mais; // fica atrás de "mostrar mais ferramentas…" (como no APK)
-  _Item(this.icone, this.nome, this.acao, {this.chave, this.mais = false});
+  final bool mais;
+  final String? extra; // texto pequeno à direita (ex.: "+ Atualizar Fotolog")
+  final VoidCallback? extraAcao;
+  _Item(this.icone, this.nome, this.acao, {this.chave, this.mais = false, this.extra, this.extraAcao});
 }
 
 class TelaMenu extends StatefulWidget {
@@ -52,7 +55,7 @@ class _TelaMenuState extends State<TelaMenu> {
     sb.rpc('minhas_casas').then((r) { if (mounted && r is List && r.isNotEmpty) setState(() => casas = r.map((e) => Map<String, dynamic>.from(e as Map)).toList()); }, onError: (_) {});
     sb.rpc('estado_sessao').then((r) { final l = (r is List && r.isNotEmpty) ? r.first : r; if (mounted && l is Map) setState(() => quem = l['quem'] as String?); }, onError: (_) {});
     sb.rpc('minha_assinatura').then((r) { final l = (r is List && r.isNotEmpty) ? r.first : r; if (mounted && l is Map) setState(() => ass = Map<String, dynamic>.from(l)); }, onError: (_) {});
-    sb.from('perfis').select('apelido, cidade, uf, foto_perfil, tipo').eq('id', sb.auth.currentUser!.id).maybeSingle().then((r) { if (mounted) setState(() => p = r); });
+    sb.from('perfis_publicos').select('numero, apelido, cidade, uf, foto_perfil, tipo, sexo_1, sexo_2').eq('id', sb.auth.currentUser!.id).maybeSingle().then((r) { if (mounted) setState(() => p = r); });
   }
 
   void _casas() {}
@@ -70,6 +73,7 @@ class _TelaMenuState extends State<TelaMenu> {
             Icon(i.icone, color: ouro, size: 22),
             const SizedBox(width: 14),
             Expanded(child: Text(i.nome, style: const TextStyle(fontSize: 15))),
+            if (i.extra != null) InkWell(onTap: i.extraAcao ?? i.acao, child: Padding(padding: const EdgeInsets.only(left: 8), child: Text(i.extra!, style: const TextStyle(color: suave, fontSize: 12)))),
             if (i.chave != null) ValueListenableBuilder<Map<String, int>>(valueListenable: notif, builder: (_, n, __) { final t = bolinhaTxt(n[i.chave]); return t.isEmpty ? const SizedBox() : Selo(t); }),
           ]),
         ),
@@ -78,28 +82,23 @@ class _TelaMenuState extends State<TelaMenu> {
   @override
   Widget build(BuildContext context) {
     final minhas = <_Item>[
-      _Item(Icons.mail_outline, 'Meus Recados', () => _abrir(const TelaRecados()), chave: 'recados', mais: true),
-      _Item(Icons.people_outline, 'Meus Amigos', () => _abrir(const TelaAmigos()), chave: 'amigos', mais: true),
-      _Item(Icons.add_a_photo_outlined, '+ Atualizar Fotolog', () { Navigator.pop(context); pedidoCompor.value = 2; }),
-      _Item(Icons.photo_camera_outlined, 'Meu Fotolog', () => _abrir(const TelaFotolog())),
-      _Item(Icons.person_add_alt_outlined, '+ Postar Foto de Rosto', () => _abrir(const TelaMeusAlbuns()), chave: 'privado'),
-      _Item(Icons.account_circle_outlined, 'Fotos de Rosto', () => _abrir(const TelaMeusAlbuns())),
-      _Item(Icons.event_outlined, 'Minha Agenda', () => _abrir(Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Eventos')), body: const Eventos(abaInicial: 'agenda')))),
-      _Item(Icons.rate_review_outlined, 'Meus Depoimentos', () => _abrir(const TelaDepoimentos()), chave: 'depoimentos', mais: true),
-      _Item(Icons.favorite_border, 'Minhas Paqueras', () => _abrir(const TelaPaqueras()), chave: 'paqueras', mais: true),
-      _Item(Icons.sticky_note_2_outlined, 'Minhas Anotações', () => _abrir(const TelaAnotacoes()), mais: true),
-      _Item(Icons.mail_outline, 'Convidar Amigos', () => _abrir(const TelaConvites())),
+      _Item(Icons.mail_outline, 'Meus Recados', () => _abrir(const TelaRecados()), chave: 'recados'),
+      _Item(Icons.people_outline, 'Meus Amigos', () => _abrir(const TelaAmigos()), chave: 'amigos'),
+      _Item(Icons.photo_camera_outlined, 'Meu Fotolog', () => _abrir(const TelaFotolog()), extra: '+ Atualizar Fotolog', extraAcao: () { Navigator.pop(context); pedidoCompor.value = 2; }),
+      _Item(Icons.account_circle_outlined, 'Fotos de Rosto', () => _abrir(const TelaFotosRosto()), chave: 'privado', extra: '+ Postar Foto de Rosto'),
+      _Item(Icons.event_outlined, 'Minha Agenda', () => _abrir(const TelaMinhaAgenda())),
+      _Item(Icons.rate_review_outlined, 'Meus Depoimentos', () => _abrir(const TelaDepoimentos()), chave: 'depoimentos'),
+      _Item(Icons.favorite_border, 'Minhas Paqueras', () => _abrir(const TelaPaqueras()), chave: 'paqueras'),
+      _Item(Icons.sticky_note_2_outlined, 'Minhas Anotações', () => _abrir(const TelaAnotacoes())),
+      _Item(Icons.share_outlined, 'Convidar Amigos para o CL', () => _abrir(const TelaConvites())),
     ];
     final ferramentas = <_Item>[
-      _Item(Icons.rss_feed, 'Meus Seguidores', () => _abrir(const TelaSeguidores())),
-      _Item(Icons.dynamic_feed_outlined, 'Siga-me', () => _aba(0), chave: 'sigame'),
+      _Item(Icons.rss_feed, 'Siga-me', () => _aba(0), chave: 'sigame', extra: '• Meus Seguidores', extraAcao: () => _abrir(const TelaSeguidores())),
       _Item(Icons.photo_library_outlined, 'Últimas Atualizações', () => _aba(1), chave: 'ultimas'),
       _Item(Icons.place_outlined, 'Radar CL', () => _aba(2), chave: 'radar'),
-      _Item(Icons.people_alt_outlined, 'Ao Vivo (online agora)', () => _abrir(const TelaAoVivo())),
       _Item(Icons.forum_outlined, 'Fórum CL', () => _aba(3), chave: 'forum'),
       _Item(Icons.groups_outlined, 'Círculos', () => _aba(4), chave: 'grupos'),
       _Item(Icons.event_outlined, 'Eventos', () => _abrir(Scaffold(appBar: AppBar(backgroundColor: cartao, title: const Text('Eventos')), body: const Eventos())), chave: 'eventos'),
-      _Item(Icons.pin_drop_outlined, 'Fazer Check-in', () => _abrir(const TelaCheckin())),
       _Item(Icons.emoji_events_outlined, 'Ranking TOP CL', () => _abrir(const Ranking())),
     ];
     final config = <_Item>[
@@ -137,22 +136,17 @@ class _TelaMenuState extends State<TelaMenu> {
             margin: const EdgeInsets.fromLTRB(12, 10, 12, 4),
             decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
             child: ListTile(
-              leading: Avatar(caminho: p?['foto_perfil'] as String?, apelido: nome, tam: 44),
-              title: Text(nome, style: const TextStyle(fontWeight: FontWeight.w700)),
+              leading: Avatar(caminho: p?['foto_perfil'] as String?, apelido: nome, tam: 44, emoji: p?['tipo'] == 'casal' ? '💑' : p?['tipo'] == 'solteira' ? '👩' : '👨'),
+              title: Text.rich(TextSpan(children: [
+                for (final sx in [p?['sexo_1'], if (p?['tipo'] == 'casal') p?['sexo_2']]) if (sx != null) TextSpan(text: '${sx == 'M' ? '♂' : '♀'} ', style: TextStyle(color: sx == 'M' ? const Color(0xFF4A8FD8) : const Color(0xFFE0457B), fontWeight: FontWeight.w700)),
+                TextSpan(text: nome, style: const TextStyle(fontWeight: FontWeight.w700)),
+              ]), maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text([p?['cidade'], p?['uf']].where((e) => e != null && '$e'.isNotEmpty).join(' · '), style: const TextStyle(color: suave)),
-              trailing: const Icon(Icons.chevron_right, color: suave),
+              trailing: Text('${p?['numero'] != null ? 'Nº ${p!['numero']}' : ''}${(ass != null && ass!['ativa'] == true && ass!['isento'] != true && ass!['admin'] != true) ? ' 👑' : ''}', style: const TextStyle(color: suave, fontSize: 13)),
               onTap: () => _abrir(const MeuPerfil()),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-            child: Row(children: [
-              Expanded(child: OutlinedButton.icon(onPressed: () => _abrir(const EditarPerfil()), icon: const Icon(Icons.edit_outlined, color: ouro), label: const Text('Editar meu perfil'))),
-              const SizedBox(width: 8),
-              Expanded(child: ValueListenableBuilder<bool>(valueListenable: discreta, builder: (_, d, __) => OutlinedButton.icon(onPressed: () async { discreta.value = !d; final sp = await SharedPreferences.getInstance(); await sp.setBool('discreta', !d); }, icon: Icon(d ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: ouro), label: Text(d ? 'Fotos: desfocadas' : 'Fotos: nítidas')))),
-            ]),
-          ),
-          Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 0), child: TextField(onChanged: (v) => setState(() => busca = v), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar ferramenta…'))),
+          Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 0), child: TextField(onChanged: (v) => setState(() => busca = v), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar ferramentas...'))),
           if (busca.isEmpty) ...[
             _cab('Configurações'),
             if (p != null && p!['tipo'] != 'solteira' && ass != null)
@@ -200,6 +194,37 @@ class _TelaMenuState extends State<TelaMenu> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: linha))),
               child: Row(children: [
+                const Icon(Icons.dark_mode_outlined, color: ouro, size: 22),
+                const SizedBox(width: 14),
+                const Expanded(child: Text('Modo Escuro', style: TextStyle(fontSize: 15))),
+                ValueListenableBuilder<String>(
+                  valueListenable: modoEscuro,
+                  builder: (_, m, __) => SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                    segments: const [ButtonSegment(value: 'desliga', label: Text('Desliga')), ButtonSegment(value: 'noite', label: Text('Só à noite')), ButtonSegment(value: 'liga', label: Text('Liga'))],
+                    selected: {m},
+                    onSelectionChanged: (s) async {
+                      modoEscuro.value = s.first;
+                      final sp = await SharedPreferences.getInstance();
+                      await sp.setString('modo_escuro', s.first);
+                    },
+                  ),
+                ),
+              ]),
+            ),
+          ],
+          if (m.isNotEmpty) _cab('Minhas Coisas'),
+          for (final i in m) if (!i.mais || maisAberto || busca.isNotEmpty) _linha(i),
+          if (f.isNotEmpty) _cab('Ferramentas'),
+          for (final i in f) _linha(i),
+          if (c.isNotEmpty) _cab('Configurações'),
+          for (final i in c) _linha(i),
+          if (busca.isEmpty) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: linha))),
+              child: Row(children: [
                 const Icon(Icons.text_fields, color: ouro, size: 22),
                 const SizedBox(width: 14),
                 const Expanded(child: Text('Letras', style: TextStyle(fontSize: 15))),
@@ -219,13 +244,7 @@ class _TelaMenuState extends State<TelaMenu> {
               ]),
             ),
           ],
-          if (m.isNotEmpty) _cab('Minhas Coisas'),
-          for (final i in m) if (!i.mais || maisAberto || busca.isNotEmpty) _linha(i),
-          if (busca.isEmpty && !maisAberto) TextButton(onPressed: () => setState(() => maisAberto = true), child: const Text('mostrar mais ferramentas…', style: TextStyle(color: suave))),
-          if (f.isNotEmpty) _cab('Ferramentas'),
-          for (final i in f) _linha(i),
-          if (c.isNotEmpty) _cab('Configurações'),
-          for (final i in c) _linha(i),
+          if (busca.isEmpty) const Padding(padding: EdgeInsets.fromLTRB(16, 14, 16, 0), child: Text('Comunidade Liberal · Credibilidade · Responsabilidade · Segurança', style: TextStyle(color: suave, fontSize: 11.5))),
           if (busca.isEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 18, 12, 0),

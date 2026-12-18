@@ -94,7 +94,7 @@ class _EventosState extends State<Eventos> {
         decoration: BoxDecoration(color: destaque ? const Color(0xFF211B10) : cartao, border: destaque ? const Border(top: BorderSide(color: ouro, width: 3)) : null),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (destaque) const Padding(padding: EdgeInsets.fromLTRB(14, 10, 14, 0), child: Text('DESTAQUE DA SEMANA!', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: ouro))),
-          if (capa != null) ConstrainedBox(constraints: const BoxConstraints(maxHeight: 220), child: SizedBox(width: double.infinity, child: Image.network(capa, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()))),
+          if (capa != null) ConstrainedBox(constraints: const BoxConstraints(maxHeight: 220), child: SizedBox(width: double.infinity, child: reinv(Image.network(capa, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())))),
           Padding(
             padding: const EdgeInsets.all(14),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -296,7 +296,7 @@ class _TelaEventoState extends State<TelaEvento> {
               : Column(children: [
                   Expanded(
                     child: ListView(padding: const EdgeInsets.all(12), children: [
-                      if (capa != null) ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(capa, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())),
+                      if (capa != null) ClipRRect(borderRadius: BorderRadius.circular(12), child: reinv(Image.network(capa, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()))),
                       const SizedBox(height: 10),
                       Text('${d['titulo']}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                       if ((d['chamada'] ?? '').toString().isNotEmpty) Text('${d['chamada']}', style: const TextStyle(color: suave)),
@@ -339,6 +339,169 @@ class _TelaEventoState extends State<TelaEvento> {
                     ),
                   ),
                 ]),
+    );
+  }
+}
+
+/// Minha Agenda no estilo do CRS: eventos que eu cadastrei + os que marquei "Eu vou", em Próximos/Anteriores,
+/// e o quadro "Presença em Eventos".
+class TelaMinhaAgenda extends StatefulWidget {
+  final String? id; // null = a minha
+  const TelaMinhaAgenda({super.key, this.id});
+  @override
+  State<TelaMinhaAgenda> createState() => _TelaMinhaAgendaState();
+}
+
+class _TelaMinhaAgendaState extends State<TelaMinhaAgenda> {
+  late final String alvo = widget.id ?? sb.auth.currentUser!.id;
+  bool get meu => widget.id == null;
+  String apelido = '';
+  bool proximos = true;
+  bool carregando = true;
+  String? erro;
+  List<Map<String, dynamic>> todos = [];
+  Set<int> criados = {};
+  int mostrar = 5;
+  int? compareceu, faltou;
+
+  @override
+  void initState() { super.initState(); carregar(); }
+
+  Future<List<Map<String, dynamic>>> _modo(String m) async {
+    try { return await _rows('lista_eventos', {'p_modo': m, 'p_uf': null}); } catch (_) { return []; }
+  }
+
+  Future<void> carregar() async {
+    setState(() { carregando = true; erro = null; });
+    try {
+      final q = await sb.from('perfis_publicos').select('apelido').eq('id', alvo).maybeSingle();
+      apelido = '${q?['apelido'] ?? ''}';
+    } catch (_) {}
+    try {
+      final mapa = <int, Map<String, dynamic>>{};
+      if (meu) {
+        final ag = await _modo('agenda');
+        final me = await _modo('meus');
+        final an = await _modo('anteriores');
+        criados = {for (final e in me) (e['id'] as num).toInt()};
+        for (final e in [...ag, ...me, ...an.where((e) => e['meu_status'] != null)]) { mapa[(e['id'] as num).toInt()] = e; }
+      } else {
+        final r = await _rows('agenda_de', {'p_id': alvo});
+        for (final e in r) { mapa[(e['id'] as num).toInt()] = e; }
+      }
+      todos = mapa.values.toList();
+    } catch (_) { erro = 'Não foi possível carregar a agenda.'; }
+    try {
+      final r = await _rows('presenca_eventos', {'p_id': alvo});
+      if (r.isNotEmpty) { compareceu = ((r.first['compareceu'] ?? 0) as num).toInt(); faltou = ((r.first['faltou'] ?? 0) as num).toInt(); }
+    } catch (_) { compareceu = null; faltou = null; }
+    if (mounted) setState(() => carregando = false);
+  }
+
+  DateTime _ini(Map<String, dynamic> e) => DateTime.tryParse('${e['inicio']}')?.toLocal() ?? DateTime.now();
+  DateTime _fim(Map<String, dynamic> e) => DateTime.tryParse('${e['fim'] ?? ''}')?.toLocal() ?? _ini(e).add(const Duration(hours: 8));
+
+  List<Map<String, dynamic>> get lista {
+    final agora = DateTime.now();
+    final l = todos.where((e) => proximos ? _fim(e).isAfter(agora) : !_fim(e).isAfter(agora)).toList();
+    l.sort((a, b) => proximos ? _ini(a).compareTo(_ini(b)) : _ini(b).compareTo(_ini(a)));
+    return l;
+  }
+
+  Widget _item(Map<String, dynamic> e) {
+    final d = _ini(e);
+    final conf = (e['confirmados'] as num?)?.toInt() ?? 0, msg = (e['mensagens'] as num?)?.toInt() ?? 0;
+    final id = (e['id'] as num).toInt();
+    final onde = [e['local'], e['endereco']].where((x) => x != null && '$x'.isNotEmpty).join(' - ');
+    final ic = '${e['tipo']}' == 'viagem' ? '✈️ ' : '';
+    String z(int n) => n.toString().padLeft(2, '0');
+    final dia = _diasLongos[d.weekday % 7];
+    return InkWell(
+      onTap: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => TelaEvento(id: id))); carregar(); },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.fromLTRB(10, 12, 12, 12),
+        decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 50, child: Column(children: [
+            Text(_diasCurtos[d.weekday % 7], style: const TextStyle(color: suave, fontSize: 12, letterSpacing: 1)),
+            Text('${d.day}', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w400)),
+            Text(_mesesCurtos[d.month - 1], style: const TextStyle(color: suave, fontSize: 12, letterSpacing: 1)),
+          ])),
+          const SizedBox(width: 8),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('$ic${'${e['titulo']}'.toUpperCase()}', style: const TextStyle(color: Color(0xFFC77700), fontSize: 18, fontWeight: FontWeight.w500)),
+            Text('${dia[0].toUpperCase()}${dia.substring(1, dia.length > 6 ? dia.indexOf('-') > 0 ? dia.indexOf('-') : dia.length : dia.length)} ${z(d.day)}/${z(d.month)}', style: const TextStyle(color: suave, fontSize: 12)),
+            if (onde.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(onde, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5))),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              if (e['meu_status'] == 'confirmado' || (meu && e['meu_status'] == null && criados.contains(id))) const Icon(Icons.favorite, color: Color(0xFFC77700), size: 18),
+              if (e['meu_status'] == 'pendente') const Text('⏳', style: TextStyle(fontSize: 14)),
+              Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3), decoration: BoxDecoration(color: const Color(0xFF868E96), borderRadius: BorderRadius.circular(12)), child: Text('$conf ${conf == 1 ? 'Confirmado' : 'Confirmados'}', style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600))),
+              Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.chat_bubble_outline, size: 14, color: suave), const SizedBox(width: 4), Text('$msg ${msg == 1 ? 'Mensagem' : 'Mensagens'}', style: const TextStyle(color: suave, fontSize: 12))]),
+              if (criados.contains(id)) const Text('✏️ Criado por mim', style: TextStyle(color: suave, fontSize: 11.5)),
+            ]),
+          ])),
+        ]),
+      ),
+    );
+  }
+
+  Widget _presenca() {
+    final c = compareceu, f = faltou;
+    if (c == null || f == null) return const SizedBox();
+    final tot = c + f;
+    final pct = tot == 0 ? 0 : (c * 100 / tot).round();
+    final cor = pct >= 80 ? const Color(0xFF2F9E44) : pct >= 50 ? const Color(0xFFF08C00) : const Color(0xFFC92A2A);
+    return Container(
+      margin: const EdgeInsets.only(top: 14), padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [const Icon(Icons.bar_chart, size: 18, color: suave), const SizedBox(width: 6), Expanded(child: Text('Presença de ${meu ? apelido : apelido} em Eventos:', style: const TextStyle(color: suave, fontSize: 13.5)))]),
+        const SizedBox(height: 8),
+        Container(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4), color: cor, child: Text('$pct%', style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800))),
+        const SizedBox(height: 10),
+        Text('• Compareceu a $c ${c == 1 ? 'Evento' : 'Eventos'}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+        const Padding(padding: EdgeInsets.only(left: 8, bottom: 8), child: Text('é quando a pessoa atualiza o Radar no local durante o evento, ou quando faz check-in', style: TextStyle(color: suave, fontSize: 12))),
+        Text('• Não Compareceu a $f ${f == 1 ? 'Evento' : 'Eventos'}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+        const Padding(padding: EdgeInsets.only(left: 8), child: Text('é quando o Radar identifica que a pessoa estava longe do local, durante o evento', style: TextStyle(color: suave, fontSize: 12))),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = lista;
+    Widget aba(String t, bool ativo, VoidCallback f) => Expanded(child: InkWell(
+          onTap: f,
+          child: Container(padding: const EdgeInsets.symmetric(vertical: 13), alignment: Alignment.center, decoration: BoxDecoration(border: Border(bottom: BorderSide(color: ativo ? ouro : Colors.transparent, width: 2.5))), child: Text(t, style: TextStyle(color: ativo ? texto : suave, fontWeight: ativo ? FontWeight.w700 : FontWeight.w500))),
+        ));
+    return Scaffold(
+      appBar: AppBar(backgroundColor: cartao, title: Text(meu ? 'MINHA AGENDA' : 'AGENDA', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .5))),
+      body: RefreshIndicator(
+        color: ouro, onRefresh: carregar,
+        child: ListView(padding: const EdgeInsets.fromLTRB(10, 10, 10, 30), children: [
+          if (meu) Padding(padding: const EdgeInsets.only(bottom: 10), child: FilledButton(
+            onPressed: () async { final id = await criarEvento(context); if (id != null) carregar(); },
+            child: const Text('Adicionar Nova Programação (clique aqui)'),
+          )),
+          Container(width: double.infinity, padding: const EdgeInsets.all(10), alignment: Alignment.center, decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(8), border: Border.all(color: linha)), child: Text('AGENDA DE ${apelido.toUpperCase()}', style: const TextStyle(color: suave, fontSize: 12.5))),
+          Container(margin: const EdgeInsets.symmetric(vertical: 8), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(8), border: Border.all(color: linha)), child: Row(children: [
+            aba('Anteriores', !proximos, () => setState(() { proximos = false; mostrar = 5; })),
+            aba('Próximos', proximos, () => setState(() { proximos = true; mostrar = 5; })),
+          ])),
+          if (carregando) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: ouro)))
+          else if (erro != null) Padding(padding: const EdgeInsets.all(30), child: Text(erro!, textAlign: TextAlign.center, style: const TextStyle(color: suave)))
+          else ...[
+            if (l.isEmpty) Padding(padding: const EdgeInsets.all(26), child: Text(proximos ? (meu ? 'Sua agenda está vazia. Confirme presença em um evento ou adicione uma programação.' : 'Nenhuma programação por enquanto.') : 'Nenhum evento anterior.', textAlign: TextAlign.center, style: const TextStyle(color: suave))),
+            for (final e in l.take(mostrar)) _item(e),
+            if (l.length > mostrar) InkWell(
+              onTap: () => setState(() => mostrar += 10),
+              child: Container(width: double.infinity, padding: const EdgeInsets.all(14), alignment: Alignment.center, decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(8), border: Border.all(color: linha)), child: const Text('mostrar mais agendamentos...', style: TextStyle(color: ouro, fontWeight: FontWeight.w700))),
+            ),
+            _presenca(),
+          ],
+        ]),
+      ),
     );
   }
 }

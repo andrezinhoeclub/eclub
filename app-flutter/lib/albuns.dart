@@ -214,7 +214,7 @@ class _AlbunsDeState extends State<AlbunsDe> {
 
   Future<void> carregar() async {
     try {
-      lista = ((await sb.rpc('albuns_de', params: {'p_dono': widget.dono})) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      lista = ((await sb.rpc('albuns_de', params: {'p_dono': widget.dono})) as List).map((e) => Map<String, dynamic>.from(e as Map)).where((e) => e['nome'] != 'Fotos de Rosto').toList();
       final sp = await SharedPreferences.getInstance();
       ok18 = sp.getBool('privado18') == true;
       if (ok18) {
@@ -283,7 +283,7 @@ class _AlbunsDeState extends State<AlbunsDe> {
                       child: Stack(fit: StackFit.expand, children: [
                         Container(color: cartao2),
                         if (m != null && m.contains(','))
-                          ImageFiltered(imageFilter: _desfoque, child: Transform.scale(scale: 1.25, child: Image.memory(base64Decode(m.split(',').last), fit: BoxFit.cover, gaplessPlayback: true))),
+                          ImageFiltered(imageFilter: _desfoque, child: Transform.scale(scale: 1.25, child: reinv(Image.memory(base64Decode(m.split(',').last), fit: BoxFit.cover, gaplessPlayback: true)))),
                         const Center(child: Text('🔒', style: TextStyle(fontSize: 22))),
                       ]),
                     );

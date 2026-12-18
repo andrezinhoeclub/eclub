@@ -10,6 +10,7 @@ const _ufsF = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG',
 
 /// Escolha do tipo (respeitando a regra dos seguidores). Devolve o id criado, se criou.
 Future<int?> criarEvento(BuildContext context) async {
+  if (!await liberadoParaCriar(context)) return null;
   Map<String, dynamic> r = {'pode': false, 'seguidores': 0, 'minimo': 10};
   try { final x = await sb.rpc('posso_criar_evento'); final l = (x is List && x.isNotEmpty) ? x.first : x; if (l is Map) r = Map<String, dynamic>.from(l); } catch (_) {}
   if (!context.mounted) return null;
@@ -191,8 +192,8 @@ class _TelaFormEventoState extends State<TelaFormEvento> {
         if (tipo == 'evento') ...[
           const Text('Imagem de capa (opcional)', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
-          if (imagemNova != null) ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(imagemNova!, height: 160, fit: BoxFit.cover))
-          else if (capaUrl != null) ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(capaUrl, height: 160, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())),
+          if (imagemNova != null) ClipRRect(borderRadius: BorderRadius.circular(8), child: reinv(Image.memory(imagemNova!, height: 160, fit: BoxFit.cover)))
+          else if (capaUrl != null) ClipRRect(borderRadius: BorderRadius.circular(8), child: reinv(Image.network(capaUrl, height: 160, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()))),
           TextButton.icon(onPressed: escolherImagem, icon: const Icon(Icons.image_outlined, color: ouro), label: const Text('Escolher imagem')),
         ],
         const SizedBox(height: 8),

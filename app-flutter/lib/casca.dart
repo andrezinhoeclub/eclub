@@ -40,7 +40,7 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    SharedPreferences.getInstance().then((p) { escalaTexto.value = p.getBool('letras_grandes') == true ? 1.2 : 1.0; discreta.value = p.getBool('discreta') ?? true; });
+    SharedPreferences.getInstance().then((p) { escalaTexto.value = p.getBool('letras_grandes') == true ? 1.2 : 1.0; discreta.value = p.getBool('discreta') ?? true; modoEscuro.value = p.getString('modo_escuro') ?? 'liga'; });
     notif.addListener(_checarAlbum);
     carregarNotif();
     sb.rpc('marcar_visto', params: {'p_chave': 'sigame'}).then((_) => carregarNotif(), onError: (_) {});

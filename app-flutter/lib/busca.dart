@@ -101,7 +101,7 @@ class _TelaBuscaState extends State<TelaBusca> {
                           child: Column(children: [
                             Expanded(
                               child: Stack(children: [
-                                Positioned.fill(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: url == null ? Container(color: cartao2, alignment: Alignment.center, child: Text(e['tipo'] == 'casal' ? '💑' : (e['tipo'] == 'solteira' ? '👩' : '👨'), style: const TextStyle(fontSize: 28))) : Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: cartao2)))),
+                                Positioned.fill(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: url == null ? Container(color: cartao2, alignment: Alignment.center, child: Text(e['tipo'] == 'casal' ? '💑' : (e['tipo'] == 'solteira' ? '👩' : '👨'), style: const TextStyle(fontSize: 28))) : reinv(Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: cartao2))))),
                                 if (_on(e)) Positioned(right: 5, top: 5, child: Container(width: 10, height: 10, decoration: BoxDecoration(color: const Color(0xFF51B36A), shape: BoxShape.circle, border: Border.all(color: cartao, width: 1.5)))),
                               ]),
                             ),

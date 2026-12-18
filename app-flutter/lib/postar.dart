@@ -199,7 +199,7 @@ class _EditorRostoState extends State<EditorRosto> {
                   child: GestureDetector(
                     onTapDown: (d) => tocar(d.localPosition, cons.maxWidth),
                     child: Stack(fit: StackFit.expand, children: [
-                      Image.memory(previa!, fit: BoxFit.fill, gaplessPlayback: true),
+                      reinv(Image.memory(previa!, fit: BoxFit.fill, gaplessPlayback: true)),
                       if (trabalhando) const ColoredBox(color: Color(0x66000000), child: Center(child: CircularProgressIndicator(color: ouro))),
                     ]),
                   ),

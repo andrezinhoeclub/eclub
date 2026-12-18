@@ -388,7 +388,7 @@ class _TelaPostarAoVivoState extends State<TelaPostarAoVivo> {
           const SizedBox(height: 10),
           Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)), child: const Text('🚫 Proibido rosto à mostra. Ao escolher a foto, o app procura os rostos e esconde; confira antes de publicar.', style: TextStyle(color: suave, fontSize: 12.5))),
           const SizedBox(height: 12),
-          if (foto != null) GestureDetector(onTap: escolher, child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(foto!, height: 280, fit: BoxFit.cover))),
+          if (foto != null) GestureDetector(onTap: escolher, child: ClipRRect(borderRadius: BorderRadius.circular(10), child: reinv(Image.memory(foto!, height: 280, fit: BoxFit.cover)))),
           OutlinedButton.icon(onPressed: enviando ? null : escolher, icon: const Icon(Icons.add_a_photo_outlined), label: Text(foto == null ? 'Tirar foto ou escolher da galeria' : 'Trocar foto')),
           const SizedBox(height: 10),
           TextField(controller: legenda, maxLength: 150, decoration: const InputDecoration(hintText: 'Legenda (opcional)')),

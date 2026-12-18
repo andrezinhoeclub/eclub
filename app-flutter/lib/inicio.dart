@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'aovivo.dart';
 import 'barras.dart' show Selo;
+import 'albuns.dart' show TelaMeusAlbuns;
+import 'ranking.dart';
 import 'checkin.dart';
 import 'comum.dart';
 import 'feed.dart';
@@ -189,7 +191,7 @@ class _InicioState extends State<Inicio> {
         child: Column(children: [
           Container(
             padding: const EdgeInsets.all(2.5),
-            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: novo ? const Color(0xFF51B36A) : ouro.withOpacity(.5), width: 2)),
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: novo ? const Color(0xFF51B36A) : const Color(0xFF8A8A8A), width: 2)),
             child: Avatar(caminho: a['foto_perfil'] as String?, apelido: '${a['apelido']}', tam: 50),
           ),
           const SizedBox(height: 3),
@@ -246,7 +248,7 @@ class _InicioState extends State<Inicio> {
               child: ListView(scrollDirection: Axis.horizontal, children: [
                 for (var i = 0; i < fotosNovas.length; i++)
                   Stack(children: [
-                    Padding(padding: const EdgeInsets.only(top: 8, right: 8), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(fotosNovas[i], width: 64, height: 64, fit: BoxFit.cover))),
+                    Padding(padding: const EdgeInsets.only(top: 8, right: 8), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: reinv(Image.memory(fotosNovas[i], width: 64, height: 64, fit: BoxFit.cover)))),
                     Positioned(right: 0, top: 0, child: GestureDetector(onTap: () => setState(() => fotosNovas.removeAt(i)), child: const CircleAvatar(radius: 10, backgroundColor: erro, child: Icon(Icons.close, size: 12, color: Colors.white)))),
                   ]),
               ]),
@@ -261,19 +263,77 @@ class _InicioState extends State<Inicio> {
         ]),
       );
 
+  Future<void> _menuPostar() async {
+    Widget op(String emoji, String t, String sub, String v, BuildContext c) => InkWell(
+          onTap: () => Navigator.pop(c, v),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+            child: Column(children: [
+              Text('$emoji  $t', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+              Text(sub, style: const TextStyle(color: suave, fontSize: 12.5)),
+            ]),
+          ),
+        );
+    final v = await showDialog<String>(
+      context: context,
+      builder: (c) => Dialog(
+        backgroundColor: cartao,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          op('✏️', 'Postar Texto', 'atualiza o Siga-me', 'texto', c),
+          const Divider(height: 1, color: linha),
+          op('🖼️', 'Postar Foto', 'atualiza o Fotolog Público', 'foto', c),
+          const Divider(height: 1, color: linha),
+          op('🎬', 'Postar Vídeo', 'atualiza o Fotolog Público', 'video', c),
+          const Divider(height: 1, color: linha),
+          op('🫣', 'Postar Rosto', 'atualiza o Álbum Privado', 'rosto', c),
+          const Divider(height: 1, color: linha),
+          TextButton(onPressed: () => Navigator.pop(c), child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('cancelar', style: TextStyle(fontSize: 16)))),
+        ]),
+      ),
+    );
+    if (v == null || !mounted) return;
+    if (v == 'texto') { setState(() { abrirCompor = true; aba = 0; }); }
+    else if (v == 'foto') { setState(() { abrirCompor = true; aba = 0; }); anexar(); }
+    else if (v == 'video') { launchUrl(Uri.parse('https://comunidadeliberal.com.br/inicio.html'), mode: LaunchMode.externalApplication); }
+    else if (v == 'rosto') { Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaMeusAlbuns())); }
+  }
+
+  Widget _tabTopo(String rot, bool sel, VoidCallback f) => Expanded(child: InkWell(
+        onTap: f,
+        child: Container(
+          height: 46, alignment: Alignment.center,
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: sel ? ouro : Colors.transparent, width: 3))),
+          child: Text(rot, style: TextStyle(fontSize: 15, color: sel ? texto : suave, fontWeight: sel ? FontWeight.w700 : FontWeight.w500)),
+        ),
+      ));
+
   Widget get _cabecalho => Column(children: [
         _aoVivo,
-        Padding(
-          padding: const EdgeInsets.fromLTRB(5, 0, 5, 8),
-          child: Row(children: [
-            _botao('✏️ Texto', () => setState(() => abrirCompor = !abrirCompor)),
-            _botao('🖼️ Foto', anexar),
-            _botao('🎬 Vídeo', () => launchUrl(Uri.parse('https://comunidadeliberal.com.br/inicio.html'), mode: LaunchMode.externalApplication)),
-            _botao('📍 Check-in', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaCheckin()))),
-          ]),
-        ),
+        if (widget.modo != 'ultimas')
+          Container(
+            margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+            child: Row(children: [
+              _tabTopo('≡  Siga-me', true, () {}),
+              _tabTopo('★  Ranking', false, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const Ranking()))),
+              InkWell(
+                onTap: _menuPostar,
+                child: Container(width: 62, height: 46, alignment: Alignment.center, decoration: const BoxDecoration(border: Border(left: BorderSide(color: linha))), child: const Icon(Icons.add, size: 26)),
+              ),
+            ]),
+          ),
+        if (widget.modo == 'ultimas')
+          Padding(
+            padding: const EdgeInsets.fromLTRB(5, 0, 5, 8),
+            child: Row(children: [
+              _botao('✏️ Texto', () => setState(() => abrirCompor = !abrirCompor)),
+              _botao('🖼️ Foto', anexar),
+              _botao('📍 Check-in', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaCheckin()))),
+            ]),
+          ),
         if (abrirCompor) _compor,
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Row(children: widget.modo == 'ultimas' ? [_aba('📷 Fotolog', 0), _aba('🆕 Perfis', 1), _aba('🟢 Acessos', 2)] : [_aba('Publicações', 0), _aba('Histórico', 1), _aba('Atividades', 2)])),
+        if (widget.modo == 'ultimas')
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Row(children: [_aba('📷 Fotolog', 0), _aba('🆕 Perfis', 1), _aba('🟢 Acessos', 2)])),
       ]);
 
   @override

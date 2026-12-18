@@ -333,13 +333,44 @@ class _ConversaChamadoState extends State<ConversaChamado> {
 }
 
 // ------------------------------------------------------------ Convites
-class TelaConvites extends StatefulWidget {
-  const TelaConvites({super.key});
-  @override
-  State<TelaConvites> createState() => _TelaConvitesState();
+/// Dados do convidado (como no CRS): quem convida declara o perfil e como conhece a pessoa.
+class _DadosConv {
+  String? tipo, uf, encontros, onde;
+  bool get ok => tipo != null && uf != null && encontros != null && onde != null;
 }
 
-class _TelaConvitesState extends State<TelaConvites> {
+const _ufsConv = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+
+Widget _faixaConv(String t) => Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10), color: cartao2, child: Text(t, style: const TextStyle(color: suave, fontSize: 12.5)));
+
+Widget _selectConv(String dica, String? valor, List<List<String>> itens, void Function(String) aoMudar) => Container(
+      color: cartao, padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: DropdownButtonFormField<String>(
+        value: valor, isExpanded: true, dropdownColor: cartao, hint: Text(dica, style: const TextStyle(color: suave)),
+        decoration: const InputDecoration(border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 14)),
+        items: [for (final i in itens) DropdownMenuItem(value: i[0], child: Text(i[1]))],
+        onChanged: (v) { if (v != null) aoMudar(v); },
+      ),
+    );
+
+Widget _blocoDadosConv(_DadosConv d, VoidCallback refresh) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _faixaConv('DADOS DO SEU CONVIDADO'),
+      _selectConv('Tipo de Perfil...', d.tipo, const [['casal', 'Casal'], ['solteira', 'Mulher solteira'], ['solteiro', 'Homem solteiro']], (v) { d.tipo = v; refresh(); }),
+      const Divider(height: 1, color: linha),
+      _selectConv('Estado que reside...', d.uf, [for (final u in _ufsConv) [u, u]], (v) { d.uf = v; refresh(); }),
+      _faixaConv('QUANTOS ENCONTROS REAIS VOCÊS TIVERAM?'),
+      _selectConv('selecione aqui...', d.encontros, const [['nenhum', 'Nenhum, só nos falamos online'], ['1', '1 encontro'], ['2a5', '2 a 5 encontros'], ['6a10', '6 a 10 encontros'], ['mais10', 'Mais de 10 encontros']], (v) { d.encontros = v; refresh(); }),
+      _faixaConv('ONDE VOCÊS SE CONHECERAM?'),
+      _selectConv('selecione aqui...', d.onde, const [['evento', 'Em um evento ou balada'], ['amigos', 'Por amigos em comum'], ['trabalho', 'Trabalho ou faculdade'], ['familia', 'Família ou amizade antiga'], ['internet', 'Na internet'], ['outro', 'Outro lugar']], (v) { d.onde = v; refresh(); }),
+    ]);
+
+class _TelaConviteEmail extends StatefulWidget {
+  const _TelaConviteEmail();
+  @override
+  State<_TelaConviteEmail> createState() => _TelaConvitesState();
+}
+
+class _TelaConvitesState extends State<_TelaConviteEmail> {
   List<Map<String, dynamic>> lista = [];
   bool carregando = true, enviando = false;
   final email = TextEditingController();
@@ -356,15 +387,24 @@ class _TelaConvitesState extends State<TelaConvites> {
     if (mounted) setState(() => carregando = false);
   }
 
+  final dados = _DadosConv();
+  final email2 = TextEditingController();
+
   Future<void> convidar() async {
     final e = email.text.trim().toLowerCase();
+    if (!dados.ok) { aviso(context, 'Preencha os dados do seu convidado.'); return; }
     if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$').hasMatch(e)) { aviso(context, 'Digite um e-mail válido.'); return; }
+    if (e != email2.text.trim().toLowerCase()) { aviso(context, 'Os e-mails não são iguais.'); return; }
     setState(() => enviando = true);
     try {
       final r = await sb.functions.invoke('convidar', body: {'email': e, 'site': _siteConta});
       final d = r.data;
       if (d is Map && d['erro'] != null) { if (mounted) aviso(context, '${d['erro']}'); }
-      else { email.clear(); if (mounted) aviso(context, (d is Map && d['aviso'] != null) ? '${d['aviso']}' : 'Convite enviado para $e ✓'); }
+      else {
+        try { await sb.rpc('convite_dados', params: {'p_email': e, 'p_tipo': dados.tipo, 'p_uf': dados.uf, 'p_encontros': dados.encontros, 'p_onde': dados.onde}); } catch (_) {}
+        email.clear(); email2.clear();
+        if (mounted) aviso(context, (d is Map && d['aviso'] != null) ? '${d['aviso']}' : 'Convite enviado para $e ✓');
+      }
     } catch (_) { if (mounted) aviso(context, 'Não foi possível enviar o convite.'); }
     if (mounted) setState(() => enviando = false);
     carregar();
@@ -377,23 +417,59 @@ class _TelaConvitesState extends State<TelaConvites> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(backgroundColor: cartao, title: const Text('Convidar')),
-        body: ListView(padding: const EdgeInsets.all(14), children: [
-          const Text('A comunidade é só por convite. Convide pessoas de confiança pelo e-mail.', style: TextStyle(color: suave, fontSize: 13)),
-          const SizedBox(height: 10),
-          TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(hintText: 'E-mail de quem você quer convidar')),
-          const SizedBox(height: 8),
-          FilledButton(onPressed: enviando ? null : convidar, child: Text(enviando ? 'Enviando…' : 'Enviar convite')),
-          _secao('Meus convites (${lista.length})'),
+        appBar: AppBar(backgroundColor: cartao, title: const Text('CONVITE POR E-MAIL', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .5))),
+        body: ListView(children: [
+          _blocoDadosConv(dados, () => setState(() {})),
+          _faixaConv('E-MAIL'),
+          Container(color: cartao, padding: const EdgeInsets.symmetric(horizontal: 16), child: TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(hintText: 'E-mail...', border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none))),
+          const Divider(height: 1, color: linha),
+          Container(color: cartao, padding: const EdgeInsets.symmetric(horizontal: 16), child: TextField(controller: email2, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(hintText: 'Redigite o e-mail...', border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none))),
+          Padding(padding: const EdgeInsets.all(16), child: FilledButton(style: FilledButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: enviando ? null : convidar, child: Text(enviando ? 'Enviando…' : 'Enviar Convite por E-mail'))),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: _secao('Meus convites (${lista.length})')),
           if (carregando) const Center(child: CircularProgressIndicator(color: ouro)),
-          if (!carregando && lista.isEmpty) const Text('Você ainda não convidou ninguém.', style: TextStyle(color: suave)),
+          if (!carregando && lista.isEmpty) const Padding(padding: EdgeInsets.symmetric(horizontal: 14), child: Text('Você ainda não convidou ninguém.', style: TextStyle(color: suave))),
           for (final c in lista)
             ListTile(
-              contentPadding: EdgeInsets.zero,
               title: Text('${c['email']}'),
               subtitle: Text('${c['status'] == 'aceito' ? '✅ entrou' : '⏳ aguardando'} · ${tempo(c['criado_em'] as String?)}', style: const TextStyle(color: suave, fontSize: 12)),
               trailing: c['status'] == 'enviado' ? TextButton(onPressed: () => cancelar(c['id']), child: const Text('Excluir')) : null,
             ),
+          const SizedBox(height: 20),
         ]),
       );
+}
+
+// ---- Convidar amigo: modos de envio (estilo CRS) ----
+class TelaConvites extends StatelessWidget {
+  const TelaConvites({super.key});
+  @override
+  Widget build(BuildContext context) {
+    Widget modo(IconData ic, String t, String sub, VoidCallback f, {String? selo}) => InkWell(
+          onTap: f,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            decoration: const BoxDecoration(color: cartao, border: Border(bottom: BorderSide(color: linha))),
+            child: Row(children: [
+              Icon(ic, size: 30, color: suave),
+              const SizedBox(width: 16),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Flexible(child: Text(t, style: const TextStyle(fontSize: 17))),
+                  if (selo != null) Container(margin: const EdgeInsets.only(left: 8), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), decoration: BoxDecoration(color: const Color(0xFF2F9E44), borderRadius: BorderRadius.circular(4)), child: Text(selo, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))),
+                ]),
+                Text(sub, style: const TextStyle(color: suave, fontSize: 13)),
+              ])),
+              const Icon(Icons.chevron_right, color: suave),
+            ]),
+          ),
+        );
+    return Scaffold(
+      appBar: AppBar(backgroundColor: cartao, title: const Text('CONVIDAR AMIGO', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .5))),
+      body: ListView(children: [
+        Container(width: double.infinity, padding: const EdgeInsets.all(16), child: const Text('Você é responsável por quem convida!\nSÓ CONVIDE PESSOAS QUE VOCÊ CONHECE PESSOALMENTE!', textAlign: TextAlign.center, style: TextStyle(color: suave, fontSize: 13, height: 1.5))),
+        Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10), color: cartao2, child: const Text('MODOS DE ENVIO DE CONVITE', style: TextStyle(color: suave, fontSize: 12.5))),
+        modo(Icons.mail_outline, 'Convidar por E-mail', 'o convite será enviado por e-mail', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _TelaConviteEmail()))),
+      ]),
+    );
+  }
 }
