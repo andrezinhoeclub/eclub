@@ -93,18 +93,19 @@ class _ListaAbas extends StatefulWidget {
   final Future<List<Map<String, dynamic>>> Function(String aba) carregar;
   final Widget Function(BuildContext, String aba, Map<String, dynamic> p, VoidCallback recarregar) item;
   final String vazio;
+  final String? abaInicial;
   final String? aviso;
   final bool filtros; // Estado + Tipo (como no site)
   final Future<List<Map<String, dynamic>>> Function(String aba, String? tipo, String? uf)? carregarF;
   final Future<Map<String, dynamic>> Function()? contagens; // números nas abas e no topo
   final Widget Function(BuildContext, Map<String, dynamic> cont)? topo;
-  const _ListaAbas({required this.titulo, required this.abas, required this.carregar, required this.item, this.vazio = 'Ninguém por aqui.', this.aviso, this.filtros = false, this.carregarF, this.contagens, this.topo});
+  const _ListaAbas({required this.titulo, required this.abas, required this.carregar, required this.item, this.vazio = 'Ninguém por aqui.', this.abaInicial, this.aviso, this.filtros = false, this.carregarF, this.contagens, this.topo});
   @override
   State<_ListaAbas> createState() => _ListaAbasState();
 }
 
 class _ListaAbasState extends State<_ListaAbas> {
-  late String aba = widget.abas.first[0];
+  late String aba = widget.abaInicial ?? widget.abas.first[0];
   List<Map<String, dynamic>> itens = [];
   Map<String, dynamic> cont = {};
   String uf = '', tipo = '';
@@ -186,10 +187,15 @@ class _ListaAbasState extends State<_ListaAbas> {
 // ---------------------------------------------------------------- Amigos
 class TelaAmigos extends StatelessWidget {
   final String? perfil;
-  const TelaAmigos({super.key, this.perfil});
+  final bool completo;
+  final String? abaInicial;
+  const TelaAmigos({super.key, this.perfil, this.completo = false, this.abaInicial});
   @override
-  Widget build(BuildContext context) => _ListaAbas(
+  Widget build(BuildContext context) => (perfil == null && !completo) ? const _AmigosHome() : _lista_(context);
+
+  Widget _lista_(BuildContext context) => _ListaAbas(
         titulo: perfil == null ? 'Lista de Amigos' : 'Amigos',
+        abaInicial: abaInicial,
         abas: perfil == null
             ? const [['todos', 'Todos os Amigos', 'total'], ['verificados', '📍 Verificados'], ['intimos', '🔥 Íntimos'], ['reais', 'Reais'], ['virtuais', 'Virtuais'], ['conflitos', 'Conflitos'], ['pedidos', '📩 Pedidos'], ['enviados', 'Enviados']]
             : const [['reais', 'Amigos Reais'], ['verificados', 'Verificados por GPS'], ['comum', 'Em comum'], ['todos', 'Todos']],
@@ -235,6 +241,126 @@ class TelaAmigos extends StatelessWidget {
           return _Pessoa(p: p, info: infos, botoes: bts);
         },
       );
+}
+
+
+// ---------------------------------------------------------------- Amigos (tela principal, no estilo do CRS)
+class _AmigosHome extends StatefulWidget {
+  const _AmigosHome();
+  @override
+  State<_AmigosHome> createState() => _AmigosHomeState();
+}
+
+class _AmigosHomeState extends State<_AmigosHome> {
+  String tipo = '', uf = '';
+  List<Map<String, dynamic>> itens = [];
+  int pedidos = 0;
+  bool carregando = true, falhou = false;
+
+  @override
+  void initState() { super.initState(); carregar(); }
+
+  Future<void> carregar() async {
+    setState(() { carregando = true; falhou = false; });
+    try {
+      itens = await _lista('lista_amigos', {'p_dono': null, 'p_filtro': 'todos', 'p_tipo': tipo.isEmpty ? null : tipo, 'p_uf': uf.isEmpty ? null : uf});
+    } catch (_) { itens = []; falhou = true; }
+    try { pedidos = (await _lista('lista_amigos', {'p_dono': null, 'p_filtro': 'pedidos', 'p_tipo': null, 'p_uf': null})).length; } catch (_) {}
+    if (mounted) setState(() => carregando = false);
+  }
+
+  Widget _atalho(String icone, String t, VoidCallback f) => InkWell(
+        onTap: f,
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(10, 0, 10, 8), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+          decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+          child: Row(children: [SizedBox(width: 34, child: Text(icone, style: const TextStyle(fontSize: 20))), Expanded(child: Text(t, style: const TextStyle(fontSize: 15.5)))]),
+        ),
+      );
+
+  Widget _aba(String rot, String v) => Expanded(child: InkWell(
+        onTap: () { tipo = v; carregar(); },
+        child: Container(
+          height: 44, alignment: Alignment.center,
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: tipo == v ? ouro : Colors.transparent, width: 3))),
+          child: Text(rot, style: TextStyle(color: tipo == v ? texto : suave, fontWeight: tipo == v ? FontWeight.w700 : FontWeight.w500)),
+        ),
+      ));
+
+  Widget _linha(Map<String, dynamic> p) {
+    final t = '${p['tipo'] ?? p['tipo_perfil'] ?? ''}';
+    final am = {'real': 'Amigo Real', 'virtual': 'Amigo Virtual', 'conflito': 'Conflito de amizade'}['${p['tipo_amizade']}'] ?? '';
+    final cor = {'real': const Color(0xFF51B36A), 'conflito': const Color(0xFFFF8787)}['${p['tipo_amizade']}'] ?? suave;
+    final sx = <InlineSpan>[
+      for (final s in [p['sexo_1'], if (t == 'casal') p['sexo_2']])
+        if (s != null) TextSpan(text: s == 'M' ? '♂ ' : '♀ ', style: TextStyle(color: s == 'M' ? const Color(0xFF4A8FD8) : const Color(0xFFE0457B), fontWeight: FontWeight.w700)),
+    ];
+    return InkWell(
+      onTap: () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: _idDe(p)))); carregar(); },
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(10, 0, 10, 8), padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+        decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+        child: Row(children: [
+          Stack(children: [
+            Avatar(caminho: p['foto_perfil'] as String?, apelido: '${p['apelido']}', tam: 52, emoji: t == 'casal' ? '💑' : t == 'solteira' ? '👩' : t == 'solteiro' ? '👨' : null),
+            if (p['online'] == true) Positioned(left: 0, bottom: 0, child: Container(width: 13, height: 13, decoration: BoxDecoration(color: const Color(0xFF51B36A), shape: BoxShape.circle, border: Border.all(color: cartao, width: 2)))),
+          ]),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text.rich(TextSpan(children: [...sx, TextSpan(text: '${p['apelido']}${p['uf'] != null ? ' . ${p['uf']}' : ''}', style: const TextStyle(fontWeight: FontWeight.w700))]), maxLines: 1, overflow: TextOverflow.ellipsis),
+            if ('${p['cidade'] ?? ''}'.isNotEmpty) Text('${p['cidade']}${p['uf'] != null ? ' . ${p['uf']}' : ''}', style: const TextStyle(color: suave, fontSize: 12.5)),
+            Row(children: [
+              if (am.isNotEmpty) Text(am, style: TextStyle(color: cor, fontSize: 12.5)),
+              if (p['intimo'] == true) const Text('  🔥', style: TextStyle(fontSize: 12.5)),
+              if (p['gps'] == true) const Text('  📍', style: TextStyle(fontSize: 12.5)),
+            ]),
+          ])),
+          const Icon(Icons.chevron_right, color: suave),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(backgroundColor: cartao, title: const Text('Amigos')),
+        body: RefreshIndicator(
+          color: ouro, onRefresh: carregar,
+          child: ListView(padding: const EdgeInsets.only(top: 10, bottom: 30), children: [
+            _atalho('➕', 'Pedidos de Amizade ($pedidos)', () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const _PedidosAmizade())); carregar(); }),
+            _atalho('✅', 'Amigos para Avaliar', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaAvaliar()))),
+            _atalho('📋', 'Mais listas: Íntimos, Verificados, Conflitos', () async { await Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaAmigos(completo: true))); carregar(); }),
+            Container(
+              margin: const EdgeInsets.fromLTRB(10, 4, 10, 8), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+              child: Row(children: [
+                const Text('Meus Amigos', style: TextStyle(color: ouro, fontWeight: FontWeight.w800, fontSize: 17)),
+                const Spacer(),
+                DropdownButton<String>(
+                  value: uf, underline: const SizedBox.shrink(), dropdownColor: cartao, style: const TextStyle(color: suave, fontSize: 13),
+                  items: [const DropdownMenuItem(value: '', child: Text('de todos os estados')), for (final u in const ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO']) DropdownMenuItem(value: u, child: Text(u))],
+                  onChanged: (v) { uf = v ?? ''; carregar(); },
+                ),
+              ]),
+            ),
+            Container(
+              margin: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+              decoration: BoxDecoration(color: cartao, borderRadius: BorderRadius.circular(10), border: Border.all(color: linha)),
+              child: Row(children: [_aba('Todos', ''), _aba('Casais', 'casal'), _aba('Homens', 'solteiro'), _aba('Mulheres', 'solteira')]),
+            ),
+            if (carregando) const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(color: ouro)))
+            else if (itens.isEmpty) Padding(padding: const EdgeInsets.all(28), child: Center(child: Text(falhou ? 'Não foi possível carregar.' : 'Ninguém por aqui.', style: const TextStyle(color: suave))))
+            else for (final p in itens) _linha(p),
+          ]),
+        ),
+      );
+}
+
+/// Pedidos de amizade recebidos e enviados.
+class _PedidosAmizade extends StatelessWidget {
+  const _PedidosAmizade();
+  @override
+  Widget build(BuildContext context) => const TelaAmigos(completo: true, abaInicial: 'pedidos');
 }
 
 // ---------------------------------------------------------------- Seguidores

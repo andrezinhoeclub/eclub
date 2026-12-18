@@ -60,7 +60,7 @@ class _RadarState extends State<Radar> with WidgetsBindingObserver {
   bool carregando = true, ativo = false, tentouAuto = false, atualizando = false, maisFiltros = false;
   String? lugarId, lugarNome, tipo, filtro, aFim, erro;
   String cidade = '', aba = 'pessoas', modo = 'proximos';
-  int novos = 0;
+  int novos = 0, lugaresHoje = 0;
   List<Map<String, dynamic>> gente = [];
   Position? pos;
   Timer? _t;
@@ -137,7 +137,7 @@ class _RadarState extends State<Radar> with WidgetsBindingObserver {
     } catch (_) { if (!auto && mounted) aviso(context, 'Não foi possível atualizar sua localização.'); }
     atualizando = false;
     if (mounted) setState(() {});
-    if (ok) { carregar(); novosCheckins(); if (aba == 'lugares') carregarLugares(); }
+    if (ok) { carregar(); novosCheckins(); contarHoje(); if (aba == 'lugares') carregarLugares(); }
     return ok;
   }
 
@@ -149,6 +149,16 @@ class _RadarState extends State<Radar> with WidgetsBindingObserver {
       for (final e in l) { e['_url'] = fotos[e['foto_perfil']]; }
       if (mounted) setState(() { gente = l; erro = null; });
     } catch (e) { if (mounted) setState(() => erro = 'Não foi possível listar as pessoas.'); }
+  }
+
+  Future<void> contarHoje() async {
+    final p = pos;
+    if (p == null) return;
+    try {
+      final r = await sb.rpc('radar_lugares', params: {'p_lat': p.latitude, 'p_lng': p.longitude, 'p_modo': 'proximos', 'p_cidade': null, 'p_busca': null});
+      final n = (r as List).where((e) => ((e as Map)['confirmados_hoje'] ?? 0) is num && ((e['confirmados_hoje'] ?? 0) as num) > 0).length;
+      if (mounted) setState(() => lugaresHoje = n);
+    } catch (_) {}
   }
 
   Future<void> novosCheckins() async {
@@ -302,13 +312,19 @@ class _RadarState extends State<Radar> with WidgetsBindingObserver {
             onPressed: () { filtro = 'checkin'; carregar(); setState(() {}); },
             child: Text('$novos ${novos == 1 ? 'Novo Check-in Por Perto' : 'Novos Check-ins Por Perto'}', style: const TextStyle(color: Color(0xFF51B36A), fontWeight: FontWeight.w700)),
           )),
+        if (lugaresHoje > 0)
+          Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFD98A1F), foregroundColor: Colors.white, minimumSize: const Size(0, 42)),
+            onPressed: () { setState(() => aba = 'lugares'); carregarLugares(); },
+            child: Text('$lugaresHoje ${lugaresHoje == 1 ? 'Lugar Para Ir Hoje' : 'Lugares Para Ir Hoje'}', style: const TextStyle(fontWeight: FontWeight.w800)),
+          )),
         const SizedBox(height: 8),
         if (gente.isEmpty)
           Padding(padding: const EdgeInsets.all(30), child: Text(erro ?? (filtro != null ? 'Ninguém com esse filtro perto de você agora.' : 'Ninguém com o Radar ligado perto de você agora. Volte mais tarde ou chame os amigos para ativar o Radar!'), textAlign: TextAlign.center, style: const TextStyle(color: suave)))
         else
           GridView.builder(
             shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), itemCount: gente.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 8, mainAxisSpacing: 10, childAspectRatio: 0.66),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 12, mainAxisSpacing: 14, childAspectRatio: 0.62),
             itemBuilder: (_, i) => _Pessoa(p: gente[i]),
           ),
         const SizedBox(height: 10),
@@ -338,12 +354,12 @@ class _RadarState extends State<Radar> with WidgetsBindingObserver {
     final n = ((l['media'] ?? 0) as num).round().clamp(0, 5);
     final dist = l['distancia_km'];
     final tags = <Widget>[];
-    Widget tag(String t, Color c) => Container(margin: const EdgeInsets.only(right: 6, top: 4), padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2), decoration: BoxDecoration(color: c.withOpacity(.14), borderRadius: BorderRadius.circular(99)), child: Text(t, style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.w700)));
+    Widget tag(String t, Color c, {bool cheio = true}) => Container(margin: const EdgeInsets.only(right: 6, top: 6), padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4), decoration: BoxDecoration(color: cheio ? c : const Color(0x22FFFFFF), borderRadius: BorderRadius.circular(7)), child: Text(t, style: TextStyle(color: cheio ? Colors.white : suave, fontSize: 12, fontWeight: FontWeight.w700)));
     final at = (l['ativos'] ?? 0) as num, hj = (l['confirmados_hoje'] ?? 0) as num, am = (l['confirmados_amanha'] ?? 0) as num, es = (l['estiveram'] ?? 0) as num;
-    if (at > 0) tags.add(tag('📍 $at ${at == 1 ? 'pessoa aqui agora' : 'pessoas aqui agora'}', const Color(0xFF51B36A)));
-    if (hj > 0) tags.add(tag('$hj ${hj == 1 ? 'Confirmado' : 'Confirmados'} - HOJE', ouro));
-    if (am > 0) tags.add(tag('$am ${am == 1 ? 'Confirmado' : 'Confirmados'} - AMANHÃ', suave));
-    if (es > 0) tags.add(tag('$es ${es == 1 ? 'Pessoa já esteve aqui' : 'Pessoas já estiveram aqui'}', suave));
+    if (at > 0) tags.add(tag('$at ${at == 1 ? 'Pessoa Agora' : 'Pessoas Agora'}', const Color(0xFF2F9E44)));
+    if (hj > 0) tags.add(tag('$hj ${hj == 1 ? 'Confirmado' : 'Confirmados'} - HOJE', const Color(0xFFD98A1F)));
+    if (am > 0) tags.add(tag('$am ${am == 1 ? 'Confirmado' : 'Confirmados'} - AMANHÃ', const Color(0xFF8A6A2F)));
+    if (es > 0) tags.add(tag('$es ${es == 1 ? 'já esteve aqui' : 'já estiveram aqui'}', suave, cheio: false));
     String? foto;
     try { if (l['foto'] != null && '${l['foto']}'.isNotEmpty) foto = sb.storage.from('eventos').getPublicUrl('${l['foto']}'); } catch (_) {}
     return InkWell(
@@ -379,24 +395,27 @@ class _Pessoa extends StatelessWidget {
     return GestureDetector(
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PerfilMembro(id: '${p['membro']}'))),
       child: Column(children: [
-        Expanded(
-          child: Container(
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: on ? const Color(0xFF51B36A) : Colors.transparent, width: 2)),
-            child: Stack(children: [
-              Positioned.fill(child: ClipRRect(borderRadius: BorderRadius.circular(10), child: url != null ? FotoProtegida(caminho: '${p['foto_perfil']}', nitida: true, altura: 200) : Container(color: cartao2, alignment: Alignment.center, child: Text(_icone(tipo), style: const TextStyle(fontSize: 30))))),
-              if (p['a_fim'] != null) Positioned(top: 4, right: 4, child: Text(_afim['${p['a_fim']}'] ?? '🔥', style: const TextStyle(fontSize: 16))),
-              if (p['viagem'] == true) const Positioned(top: 4, left: 4, child: Text('✈️', style: TextStyle(fontSize: 16))),
-              if (on) Positioned(bottom: 4, right: 4, child: Container(width: 11, height: 11, decoration: BoxDecoration(color: const Color(0xFF51B36A), shape: BoxShape.circle, border: Border.all(color: Colors.black, width: 1.5)))),
-            ]),
-          ),
+        AspectRatio(
+          aspectRatio: 1,
+          child: Stack(clipBehavior: Clip.none, children: [
+            Positioned.fill(child: Container(
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: on ? const Color(0xFF51B36A) : Colors.transparent, width: 2.5)),
+              child: ClipOval(child: url != null ? FotoProtegida(caminho: '${p['foto_perfil']}', nitida: true, altura: 200) : Container(color: cartao2, alignment: Alignment.center, child: Text(_icone(tipo), style: const TextStyle(fontSize: 34)))),
+            )),
+            if (p['a_fim'] != null) Positioned(bottom: -2, right: -2, child: Text(_afim['${p['a_fim']}'] ?? '🔥', style: const TextStyle(fontSize: 26))),
+            if (p['viagem'] == true) const Positioned(bottom: -2, left: -2, child: Text('✈️', style: TextStyle(fontSize: 22))),
+          ]),
         ),
-        const SizedBox(height: 4),
-        Text.rich(TextSpan(children: [...nome, TextSpan(text: '${p['apelido']}', style: const TextStyle(fontWeight: FontWeight.bold))]), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
-        Text('${p['checkin_lugar'] != null ? '📍 ' : ''}${dist is num ? _km(dist) : ''}', style: const TextStyle(color: suave, fontSize: 11)),
-        if (p['checkin_nome'] != null) Text('${p['checkin_nome']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: ouro, fontSize: 10))
-        else if ('${p['cidade_atual'] ?? ''}'.isNotEmpty) Text('${p['cidade_atual']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: suave, fontSize: 10)),
-        if (on) const Text('● online agora', style: TextStyle(color: Color(0xFF51B36A), fontSize: 10))
-        else if (p['visto_em'] != null) Text('visto ${tempo(p['visto_em'] as String?)}', style: const TextStyle(color: suave, fontSize: 10)),
+        const SizedBox(height: 6),
+        Text.rich(TextSpan(children: [...nome, TextSpan(text: '${p['apelido']}', style: const TextStyle(fontWeight: FontWeight.w700))]), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          if (p['checkin_lugar'] != null) const Text('📍 ', style: TextStyle(fontSize: 13, color: Color(0xFF51B36A))),
+          Text(dist is num ? _km(dist) : '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        ]),
+        if (p['checkin_nome'] != null) Container(margin: const EdgeInsets.only(top: 2), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1), decoration: BoxDecoration(color: const Color(0xFF2F9E44), borderRadius: BorderRadius.circular(6)), child: Text('${p['checkin_nome']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)))
+        else if ('${p['cidade_atual'] ?? ''}'.isNotEmpty) Text('${p['cidade_atual']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: suave, fontSize: 12)),
+        if (on) const Text('online agora', style: TextStyle(color: Color(0xFF51B36A), fontSize: 11))
+        else if (p['visto_em'] != null) Text('visto ${tempo(p['visto_em'] as String?)}', style: const TextStyle(color: suave, fontSize: 11)),
       ]),
     );
   }

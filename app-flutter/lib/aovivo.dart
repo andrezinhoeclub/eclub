@@ -139,43 +139,92 @@ class _VerAoVivoState extends State<VerAoVivo> {
   @override
   Widget build(BuildContext context) {
     final souEu = autorId == eu;
+    final tp = '${widget.autor['tipo'] ?? ''}';
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, title: Text('${widget.autor['apelido']}'), actions: [
-        if (!souEu) PopupMenuButton<String>(onSelected: (_) => bloquear(), itemBuilder: (_) => const [PopupMenuItem(value: 'b', child: Text('Bloquear este perfil'))]),
-      ]),
-      body: carregando
-          ? const Center(child: CircularProgressIndicator(color: ouro))
-          : itens.isEmpty
-              ? const Center(child: Text('Nada no Ao Vivo agora.', style: TextStyle(color: suave)))
-              : PageView.builder(
-                  controller: pg,
-                  itemCount: itens.length,
-                  onPageChanged: (k) { setState(() => i = k); _visto(k); },
-                  itemBuilder: (c, k) {
-                    final it = itens[k];
-                    return Column(children: [
-                      Expanded(child: SizedBox(width: double.infinity, child: FotoProtegida(caminho: '${it['caminho']}', fit: BoxFit.contain))),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                        child: Align(alignment: Alignment.centerLeft, child: Text('${it['titulo'] ?? ''}', style: const TextStyle(fontSize: 14))),
+      body: SafeArea(
+        child: carregando
+            ? const Center(child: CircularProgressIndicator(color: ouro))
+            : itens.isEmpty
+                ? Stack(children: [
+                    const Center(child: Text('Nada no Ao Vivo agora.', style: TextStyle(color: suave))),
+                    Positioned(top: 6, right: 6, child: IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close, color: Colors.white70))),
+                  ])
+                : Column(children: [
+                    // barras de progresso (uma por foto)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+                      child: Row(children: [
+                        for (var k = 0; k < itens.length; k++)
+                          Expanded(child: Container(height: 3, margin: const EdgeInsets.symmetric(horizontal: 2), decoration: BoxDecoration(color: k <= i ? Colors.white : Colors.white24, borderRadius: BorderRadius.circular(2)))),
+                      ]),
+                    ),
+                    // cabeçalho: foto, nome, tempo, menu, fechar
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 0, 4, 6),
+                      child: Row(children: [
+                        Avatar(caminho: widget.autor['foto_perfil'] as String?, apelido: '${widget.autor['apelido']}', tam: 36, emoji: tp == 'casal' ? '💑' : tp == 'solteira' ? '👩' : '👨'),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text.rich(TextSpan(children: [
+                          TextSpan(text: '${widget.autor['apelido']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                          TextSpan(text: '  ${tempo(itens[i]['criado_em'] as String?)}', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                        ]), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        if (!souEu) PopupMenuButton<String>(onSelected: (_) => bloquear(), itemBuilder: (_) => const [PopupMenuItem(value: 'b', child: Text('Bloquear este perfil'))]),
+                        if (itens[i]['posso_apagar'] == true) IconButton(onPressed: () => apagar(itens[i]), icon: const Icon(Icons.delete_outline, color: Colors.white70)),
+                        IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close, color: Colors.white70)),
+                      ]),
+                    ),
+                    Expanded(
+                      child: PageView.builder(
+                        controller: pg,
+                        itemCount: itens.length,
+                        onPageChanged: (k) { setState(() => i = k); _visto(k); },
+                        itemBuilder: (c, k) {
+                          final it = itens[k];
+                          return GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapUp: (d) {
+                              final w = MediaQuery.of(context).size.width;
+                              if (d.localPosition.dx < w * .3) { if (k > 0) pg.previousPage(duration: const Duration(milliseconds: 200), curve: Curves.easeOut); }
+                              else if (k < itens.length - 1) { pg.nextPage(duration: const Duration(milliseconds: 200), curve: Curves.easeOut); }
+                              else { Navigator.pop(context); }
+                            },
+                            child: Stack(children: [
+                              Positioned.fill(child: FotoProtegida(caminho: '${it['caminho']}', fit: BoxFit.contain)),
+                              Positioned(
+                                left: 10, top: 6,
+                                child: Container(
+                                  constraints: const BoxConstraints(maxWidth: 240),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                                  decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                                    if (it['cidade'] != null) Text('📍 ${it['cidade']}${it['uf'] != null ? ' - ${it['uf']}' : ''}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                                    Text('${it['visualizacoes'] ?? 0} ${(it['visualizacoes'] ?? 0) == 1 ? 'visualização' : 'visualizações'}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                                    if ('${it['titulo'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${it['titulo']}', style: const TextStyle(fontSize: 14))),
+                                  ]),
+                                ),
+                              ),
+                            ]),
+                          );
+                        },
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Align(alignment: Alignment.centerLeft, child: Text('${tempo(it['criado_em'] as String?)}${it['cidade'] != null ? ' · 📍 ${it['cidade']}${it['uf'] != null ? ' - ${it['uf']}' : ''}' : ''}  (${k + 1}/${itens.length})', style: const TextStyle(color: suave, fontSize: 12))),
-                      ),
-                      SafeArea(
+                    ),
+                    // barra de baixo: Comentários, Curtidas, coração
+                    Builder(builder: (_) {
+                      final it = itens[i];
+                      return Container(
+                        margin: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
                         child: Row(children: [
-                          if (!souEu) TextButton(onPressed: () => curtir(it), child: Text('${it['curti'] == true ? '❤️' : '🤍'} ${it['curtidas'] ?? 0}')),
-                          TextButton(onPressed: () => comentarios(it), child: Text('💬 ${it['comentarios'] ?? 0}')),
-                          TextButton(onPressed: souEu ? () => quemViu(context, it) : null, child: Text('👁 ${it['visualizacoes'] ?? 0}', style: const TextStyle(color: suave))),
-                          const Spacer(),
-                          if (it['posso_apagar'] == true) IconButton(onPressed: () => apagar(it), icon: const Icon(Icons.delete_outline, color: suave)),
+                          Expanded(child: TextButton(onPressed: () => comentarios(it), child: Text('Comentários (${it['comentarios'] ?? 0})', style: const TextStyle(color: Color(0xFF333333), fontSize: 13.5)))),
+                          Expanded(child: TextButton(onPressed: souEu ? () => quemViu(context, it) : null, child: Text('Curtidas (${it['curtidas'] ?? 0})', style: const TextStyle(color: Color(0xFF333333), fontSize: 13.5)))),
+                          if (!souEu) IconButton(onPressed: () => curtir(it), icon: Icon(it['curti'] == true ? Icons.favorite : Icons.favorite_border, color: it['curti'] == true ? const Color(0xFFE0457B) : Colors.grey)),
+                          if (souEu) const SizedBox(width: 8),
                         ]),
-                      ),
-                    ]);
-                  },
-                ),
+                      );
+                    }),
+                  ]),
+      ),
     );
   }
 }
