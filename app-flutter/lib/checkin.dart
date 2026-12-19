@@ -5,6 +5,7 @@ import 'dart:math' as m;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import 'casas.dart';
 import 'comum.dart';
 
@@ -338,6 +339,24 @@ class _TelaCheckinState extends State<TelaCheckin> {
                     },
                   ),
           ),
+          SafeArea(top: false, child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+            child: Row(children: [
+              Expanded(child: OutlinedButton.icon(onPressed: _abrirGoogleMaps, icon: const Icon(Icons.map_outlined, color: ouro, size: 18), label: const Text('Ver no Google Maps', style: TextStyle(fontSize: 13)))),
+              const SizedBox(width: 8),
+              Expanded(child: OutlinedButton.icon(onPressed: pos == null ? null : cadastrar, icon: const Icon(Icons.add_location_alt_outlined, color: ouro, size: 18), label: const Text('Cadastrar lugar', style: TextStyle(fontSize: 13)))),
+            ]),
+          )),
         ]),
       );
+
+  /// O Google Maps tem mais casas cadastradas que o mapa gratuito: abre perto de você para achar nome e endereço.
+  Future<void> _abrirGoogleMaps() async {
+    final q = busca.text.trim().isEmpty ? 'casa noturna' : busca.text.trim();
+    final p = pos;
+    final url = p == null
+        ? 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(q)}'
+        : 'https://www.google.com/maps/search/${Uri.encodeComponent(q)}/@${p.latitude},${p.longitude},17z';
+    try { await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication); } catch (_) { if (mounted) aviso(context, 'Não foi possível abrir o Google Maps.'); }
+  }
 }
