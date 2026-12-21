@@ -47,7 +47,8 @@ class TelaCheckin extends StatefulWidget {
   State<TelaCheckin> createState() => _TelaCheckinState();
 }
 
-class _TelaCheckinState extends State<TelaCheckin> {
+class _TelaCheckinState extends State<TelaCheckin> with WidgetsBindingObserver {
+  bool _foiAoMaps = false;
   Position? pos;
   bool provisoria = true, buscandoGps = true, carregando = false;
   String? erroGps;
@@ -59,13 +60,29 @@ class _TelaCheckinState extends State<TelaCheckin> {
   int raio = 300;
   String erroMapa = '', erroCom = '';
   int nCom = 0, nMapa = 0;
-  static String _rotulo(String t) => const {'bar': 'Bar', 'pub': 'Bar', 'nightclub': 'Balada', 'restaurant': 'Restaurante', 'cafe': 'Café', 'fast_food': 'Lanchonete', 'hotel': 'Hotel', 'motel': 'Motel', 'pharmacy': 'Farmácia', 'bank': 'Banco', 'fuel': 'Posto', 'supermarket': 'Mercado', 'convenience': 'Conveniência', 'clothes': 'Loja de roupas', 'hairdresser': 'Salão', 'gym': 'Academia', 'fitness_centre': 'Academia', 'park': 'Parque', 'school': 'Escola', 'hospital': 'Hospital', 'clinic': 'Clínica', 'theatre': 'Teatro', 'cinema': 'Cinema', 'casino': 'Cassino', 'stripclub': 'Casa noturna', 'swingerclub': 'Casa liberal', 'love_hotel': 'Motel', 'events_venue': 'Eventos'}[t] ?? t;
+  static String _rotulo(String t) => const {'bar': 'Bar', 'pub': 'Bar', 'nightclub': 'Balada', 'restaurant': 'Restaurante', 'cafe': 'Café', 'fast_food': 'Lanchonete', 'hotel': 'Hotel', 'motel': 'Motel', 'pharmacy': 'Farmácia', 'bank': 'Banco', 'fuel': 'Posto', 'supermarket': 'Mercado', 'convenience': 'Conveniência', 'clothes': 'Loja de roupas', 'hairdresser': 'Salão', 'gym': 'Academia', 'fitness_centre': 'Academia', 'park': 'Parque', 'school': 'Escola', 'hospital': 'Hospital', 'clinic': 'Clínica', 'theatre': 'Teatro', 'cinema': 'Cinema', 'casino': 'Cassino', 'stripclub': 'Casa noturna', 'swingerclub': 'Casa liberal', 'love_hotel': 'Motel', 'events_venue': 'Eventos', 'fire_station': 'Bombeiros', 'police': 'Polícia', 'post_office': 'Correios', 'dentist': 'Dentista', 'doctors': 'Consultório', 'veterinary': 'Veterinário', 'parking': 'Estacionamento', 'atm': 'Caixa eletrônico', 'bakery': 'Padaria', 'butcher': 'Açougue', 'ice_cream': 'Sorveteria', 'biergarten': 'Cervejaria', 'marketplace': 'Mercado', 'place_of_worship': 'Igreja', 'university': 'Universidade', 'college': 'Faculdade', 'library': 'Biblioteca', 'museum': 'Museu', 'arts_centre': 'Centro cultural', 'community_centre': 'Centro comunitário', 'social_facility': 'Assistência social', 'bus_station': 'Rodoviária', 'car_wash': 'Lava-rápido', 'car_repair': 'Oficina', 'beauty': 'Beleza', 'massage': 'Massagem', 'sauna': 'Sauna', 'spa': 'Spa', 'hostel': 'Hostel', 'guest_house': 'Pousada', 'apartment': 'Apartamentos', 'commercial': 'Comercial', 'retail': 'Loja', 'office': 'Escritório'}[t] ?? t.replaceAll('_', ' ');
 
   @override
-  void initState() { super.initState(); iniciar(); }
+  void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); iniciar(); }
 
   @override
-  void dispose() { _deb?.cancel(); super.dispose(); }
+  void dispose() { WidgetsBinding.instance.removeObserver(this); _deb?.cancel(); super.dispose(); }
+
+  /// Voltou do Google Maps: oferece cadastrar o lugar que acabou de achar e já fazer o check-in.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState st) {
+    if (st != AppLifecycleState.resumed || !_foiAoMaps || !mounted) return;
+    _foiAoMaps = false;
+    showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: cartao,
+        title: const Text('Achou o lugar?'),
+        content: const Text('O check-in é feito aqui no app. Cadastre o lugar com o nome que viu no Google Maps e o check-in sai na hora. Você precisa estar no local.', style: TextStyle(color: suave)),
+        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Agora não')), TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Cadastrar e fazer check-in'))],
+      ),
+    ).then((v) { if (v == true && mounted) cadastrar(); });
+  }
 
   Future<void> iniciar() async {
     setState(() { buscandoGps = true; erroGps = null; });
@@ -344,7 +361,7 @@ class _TelaCheckinState extends State<TelaCheckin> {
             child: Row(children: [
               Expanded(child: OutlinedButton.icon(onPressed: _abrirGoogleMaps, icon: const Icon(Icons.map_outlined, color: ouro, size: 18), label: const Text('Ver no Google Maps', style: TextStyle(fontSize: 13)))),
               const SizedBox(width: 8),
-              Expanded(child: OutlinedButton.icon(onPressed: pos == null ? null : cadastrar, icon: const Icon(Icons.add_location_alt_outlined, color: ouro, size: 18), label: const Text('Cadastrar lugar', style: TextStyle(fontSize: 13)))),
+              Expanded(child: OutlinedButton.icon(onPressed: pos == null ? null : cadastrar, icon: const Icon(Icons.add_location_alt_outlined, color: ouro, size: 18), label: const Text('Cadastrar e check-in', style: TextStyle(fontSize: 13)))),
             ]),
           )),
         ]),
@@ -357,6 +374,7 @@ class _TelaCheckinState extends State<TelaCheckin> {
     final url = p == null
         ? 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(q)}'
         : 'https://www.google.com/maps/search/${Uri.encodeComponent(q)}/@${p.latitude},${p.longitude},17z';
+    _foiAoMaps = true;
     try { await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication); } catch (_) { if (mounted) aviso(context, 'Não foi possível abrir o Google Maps.'); }
   }
 }
