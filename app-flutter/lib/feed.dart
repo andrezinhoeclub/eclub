@@ -1,6 +1,7 @@
 // Feed de publicações: Siga-me ('seguindo') e Últimas ('ultimas').
 import 'package:flutter/material.dart';
 import 'comum.dart';
+import 'checkin_cartao.dart';
 import 'galeria.dart';
 import 'social.dart';
 
@@ -146,6 +147,7 @@ class _CartaoState extends State<Cartao> {
           ]),
         ),
         if ((p['texto'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: Text('${p['texto']}')),
+        if ('${p['texto'] ?? ''}'.startsWith('📍 Fez check-in em ')) CartaoCheckin(postId: (p['id'] as num).toInt()),
         for (var n = 0; n < fotos.length; n++) Padding(padding: const EdgeInsets.only(top: 8), child: FotoProtegida(caminho: fotos[n], altura: 260, aoAbrir: () => abrirGaleriaPost(fotos, n))),
         Row(children: [
           TextButton.icon(onPressed: curtir, icon: Icon(curti ? Icons.favorite : Icons.favorite_border, color: curti ? erro : suave, size: 20), label: Text('$curtidas', style: const TextStyle(color: suave))),
