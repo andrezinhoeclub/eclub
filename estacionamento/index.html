@@ -5475,7 +5475,7 @@ window.GuardaSessao = (function () {
       assinaturaBarraTeclas = assinatura;
       document.body.classList.toggle('comBarraTeclas', !!ctx);
       barra.hidden = !ctx;
-      // o selo "Desenvolvido por Abre a Porta" entra no fim da barra
+      // o selo "Desenvolvido por Clic Redes" entra no fim da barra
       const rodape = $('ap-rodape');
       if (rodape) { if (ctx) barra.appendChild(rodape); else document.body.appendChild(rodape); }
       if (!ctx) return;
@@ -5566,6 +5566,6 @@ window.GuardaSessao = (function () {
   .ap-rodape b{color:#e3b94e;font-weight:800}
   @media print{.ap-rodape{display:none!important}}
 </style>
-<div id="ap-rodape" class="ap-rodape" data-tela="Vallet" data-versao="1.7">Desenvolvido por <b>Abre a Porta</b> · Vallet v1.7 · 23/10/2026</div>
+<div id="ap-rodape" class="ap-rodape" data-tela="Vallet" data-versao="1.8">Desenvolvido por <a href="https://clicredes.com.br" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-underline-offset:2px"><b>Clic Redes</b></a> · Vallet v1.8 · 30/12/2026</div>
 </body>
 </html>
