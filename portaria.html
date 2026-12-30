@@ -51,6 +51,9 @@
     }
     .login-card input:focus { outline: none; border-color: var(--gold) !important; box-shadow: 0 0 0 3px var(--gold-glow); }
     .login-card input::placeholder { color: #767676; }
+    /* Senha sem campo "password": o Chrome não oferece salvar nem preenche
+       senha guardada. As letras viram bolinhas pelo CSS. */
+    .senha-oculta { -webkit-text-security: disc; text-security: disc; }
     .login-card button:not(.login-link-sec) {
         width: 100%; border-radius: 999px; background: var(--gold); color: #141414; font-weight: 900;
         box-shadow: 0 10px 26px var(--gold-glow); margin-top: 4px; padding: 16px; font-size: 12px;
@@ -512,7 +515,7 @@ window.GuardaSessao = (function () {
   </div>
 
   <div id="portaria-login" class="tela-login">
-    <form id="form-login-portaria" class="login-card">
+    <form id="form-login-portaria" class="login-card" autocomplete="off">
       <div class="login-logo-wrap">
         <img src="logo-eclub.png" alt="E-Club" class="login-logo-img"
           onerror="this.style.display='none'; document.getElementById('logoFallbackLoginPortaria').style.display='flex';">
@@ -528,8 +531,12 @@ window.GuardaSessao = (function () {
         <p id="aviso-sessao-portaria-txt" style="font-size:10px;font-weight:700;color:#fca5a5;line-height:1.5;margin:0;"></p>
       </div>
       <p id="erro-login-portaria" class="erro hidden" role="alert">Acesso não autorizado.</p>
-      <input type="email" id="email-portaria" name="email" autocomplete="username" autofocus placeholder="E-mail do operador" required>
-      <input type="password" id="senha-portaria" name="password" autocomplete="current-password" placeholder="Senha" required>
+      <input type="text" inputmode="email" id="email-portaria" name="op-portaria-x1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" autofocus placeholder="E-mail do operador" required>
+      <div class="ec-senha">
+        <input type="text" id="senha-portaria" name="op-portaria-x2" class="senha-oculta" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Senha" required>
+        <button type="button" id="olho-senha-portaria" class="ec-olho login-link-sec" aria-label="Mostrar senha">Mostrar</button>
+      </div>
+      <p style="font-size:12px;font-weight:700;color:#8b8b95;margin:0 0 14px;text-align:left;line-height:1.4;">Por segurança, este aparelho não guarda e-mail nem senha. Digite sempre os seus.</p>
       <button type="submit" id="btn-login-portaria">Entrar com segurança</button>
       <button type="button" onclick="mostrarRecuperarSenhaPortaria()" class="login-link-sec">Esqueci minha senha</button>
     </form>
@@ -1317,7 +1324,7 @@ window.GuardaSessao = (function () {
       }</span>`;
     }).join("");
   }
-  if ($("pt-versao")) $("pt-versao").innerHTML = "Abre a Porta · Portaria v" + VERSAO_PAGINA;
+  if ($("pt-versao")) $("pt-versao").innerHTML = "Clic Redes · Portaria v" + VERSAO_PAGINA;
   renderUltimos();
   setInterval(renderUltimos, 5000); // o ↩ some sozinho quando passa de 1 minuto
   // Tira um item da fila offline (usado quando o operador desfaz uma entrada que
@@ -1911,6 +1918,7 @@ window.GuardaSessao = (function () {
       mensagemAuth(e?.status === 403 ? e.message : (e.message || "E-mail ou senha inválidos, ou acesso não autorizado."));
     } finally {
       $("senha-portaria").value = "";
+      if (operadorLogado) $("email-portaria").value = "";
       btn.disabled = false;
       btn.textContent = "ENTRAR COM SEGURANÇA";
     }
@@ -1940,7 +1948,40 @@ window.GuardaSessao = (function () {
     }
   });
 </script>
-<script>window.ECUI && ECUI.prepararLogin({ email: 'email-portaria', senha: 'senha-portaria', form: 'form-login-portaria', chave: 'eclub_lembrar_email_portaria' });</script>
+<script>
+  // Login da Portaria SEM senha guardada no navegador (12/12/2026):
+  // o campo de senha não é do tipo "password", então o Chrome não oferece
+  // salvar e não preenche senha antiga guardada. Também apaga o "lembrar
+  // e-mail" que versões antigas gravavam neste aparelho.
+  (function () {
+    try { localStorage.removeItem('eclub_lembrar_email_portaria'); } catch (_) {}
+    var s = document.getElementById('senha-portaria');
+    var e = document.getElementById('email-portaria');
+    var olho = document.getElementById('olho-senha-portaria');
+    if (!s || !olho) return;
+    var suporta = window.CSS && CSS.supports && (CSS.supports('-webkit-text-security', 'disc') || CSS.supports('text-security', 'disc'));
+    if (!suporta) { s.type = 'password'; s.setAttribute('autocomplete', 'new-password'); s.classList.remove('senha-oculta'); }
+    var vendo = false;
+    function pintar() {
+      var ic = window.ECUI ? ECUI.icone(vendo ? 'olhoFechado' : 'olho') : '';
+      olho.innerHTML = ic + (vendo ? 'Esconder' : 'Mostrar');
+      olho.setAttribute('aria-label', vendo ? 'Esconder senha' : 'Mostrar senha');
+    }
+    function esconder() { vendo = false; if (suporta) s.classList.add('senha-oculta'); else s.type = 'password'; pintar(); }
+    olho.addEventListener('click', function () {
+      vendo = !vendo;
+      if (suporta) s.classList.toggle('senha-oculta', !vendo); else s.type = vendo ? 'text' : 'password';
+      pintar(); s.focus();
+    });
+    pintar();
+    // Se algum preenchimento automático colocar algo nos campos, limpa.
+    function limpar() { if (e) e.value = ''; s.value = ''; esconder(); }
+    window.addEventListener('pageshow', limpar);
+    setTimeout(function () { if (document.activeElement !== e && document.activeElement !== s) limpar(); }, 600);
+    var f = document.getElementById('form-login-portaria');
+    if (f) f.addEventListener('submit', esconder, true);
+  })();
+</script>
 <!-- ===== RODAPÉ: DESENVOLVIDO POR ABRE A PORTA + VERSÃO DESTA TELA =====
      Cada tela tem a sua própria versão. Sempre que esta tela for atualizada,
      aumente o número (v1.0 -> v1.1) e troque a data. Assim dá para ver na hora
@@ -1954,6 +1995,6 @@ window.GuardaSessao = (function () {
   body:has(#portaria-login.hidden) .ap-rodape{display:none}
   @media print{.ap-rodape{display:none!important}}
 </style>
-<div id="ap-rodape" class="ap-rodape" data-tela="Portaria" data-versao="1.4">Desenvolvido por <b>Abre a Porta</b> · Portaria v1.4 · 12/11/2026</div>
+<div id="ap-rodape" class="ap-rodape" data-tela="Portaria" data-versao="1.6">Desenvolvido por <a href="https://clicredes.com.br" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-underline-offset:2px"><b>Clic Redes</b></a> · Portaria v1.6 · 30/12/2026</div>
 </body>
 </html>
